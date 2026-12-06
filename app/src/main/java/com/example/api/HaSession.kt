@@ -220,6 +220,11 @@ object HaSession {
     /** Set with every token the sign-in screen stores from this version on. */
     const val KEY_TOKEN_SOURCE = "ha_token_source"
     const val TOKEN_SOURCE_SIGN_IN = "sign_in"
+    /**
+     * Set once the check for a token saved by an older version has run. From then on nothing at
+     * start-up ever forgets a saved token, so app updates keep the sign-in.
+     */
+    const val KEY_OLD_TOKEN_CHECK_DONE = "ha_old_token_check_done"
 
     /**
      * True when this start found a token saved by an older version and forgot it (2026-12-06).
@@ -245,15 +250,34 @@ object HaSession {
             // with a username and password (the owner's rule, 2026-12-06). A token saved by an
             // older version (pasted in, or from before) is forgotten once, here, and the device
             // signs in again. No token built in from `.env` is used either.
-            if (!prefs.getString(KEY_TOKEN, null).isNullOrBlank() &&
-                prefs.getString(KEY_TOKEN_SOURCE, null) != TOKEN_SOURCE_SIGN_IN
-            ) {
-                prefs.edit().remove(KEY_TOKEN).putBoolean(KEY_LOGGED_IN, false).commit()
-                oldTokenCleared = true
-                safeLog { Log.w(HaAuthGate.TAG, "Forgot a token saved by an older version; sign in again") }
+            //
+            // This runs once per install, ever: the first start of the first version that has it.
+            // Later updates keep the token they find (the owner's ask, 2026-12-06: "future updates
+            // retain the login credentials"). The only things that forget it after that are
+            // Clear sessions and Home Assistant refusing it.
+            if (!prefs.getBoolean(KEY_OLD_TOKEN_CHECK_DONE, false)) {
+                val edit = prefs.edit().putBoolean(KEY_OLD_TOKEN_CHECK_DONE, true)
+                if (!prefs.getString(KEY_TOKEN, null).isNullOrBlank() &&
+                    prefs.getString(KEY_TOKEN_SOURCE, null) != TOKEN_SOURCE_SIGN_IN
+                ) {
+                    edit.remove(KEY_TOKEN).putBoolean(KEY_LOGGED_IN, false)
+                    oldTokenCleared = true
+                    safeLog { Log.w(HaAuthGate.TAG, "Forgot a token saved by an older version; sign in again") }
+                }
+                edit.commit()
             }
             gate = HaAuthGate(PrefsStore(prefs), refusalState = refusalState)
             onDevice = true
+        }
+    }
+
+    /** For tests: as if the app process had just started (an app update restarts it). */
+    internal fun resetForTests() {
+        synchronized(this) {
+            onDevice = false
+            oldTokenCleared = false
+            refusalState.value = null
+            gate = HaAuthGate(InMemoryHaTokenStore(), refusalState = refusalState)
         }
     }
 
