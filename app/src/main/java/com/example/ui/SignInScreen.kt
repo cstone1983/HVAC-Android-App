@@ -596,7 +596,7 @@ private fun ServerAddressSection(
     actions: SignInActions,
     onDone: () -> Unit
 ) {
-    // Since 85.0 there is always a main address (the built-in Nabu Casa one at least). The
+    // Since 85.0 there is always a main address (the built-in one at least). The
     // placeholder checks stay for safety: start the field on the address sign-in will use.
     val hasMain = currentHaUrl.isNotBlank() && currentHaUrl != PLACEHOLDER_HA_URL
     val hasDefault = defaultHaUrl.isNotBlank() && defaultHaUrl != PLACEHOLDER_HA_URL

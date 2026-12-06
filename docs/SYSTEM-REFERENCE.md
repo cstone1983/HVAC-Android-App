@@ -165,7 +165,7 @@ Two things to notice:
 
 ## 4. Home Assistant
 
-Main address (built into the app since 85.0) Nabu Casa, `DEFAULT_MAIN_HA_URL`; home address
+Main address (built into the app since 85.0) `https://ha.stoneyshome.com/` (Nabu Casa until 2026-12-06), `DEFAULT_MAIN_HA_URL`; home address
 `http://10.10.11.103:8123` (it was
 `http://10.10.1.116:8123` until the network overhaul; that address no longer
 answers). Timezone
@@ -978,7 +978,7 @@ an uninstall. Never put the token in `.env.example` or anywhere else in git: the
 releases are public.
 
 **Where the addresses come from (85.0).** Both are built into the code, on the owner's say-so
-(2026-11-24), because app-builder has no `.env`: `DEFAULT_MAIN_HA_URL` (Nabu Casa) and
+(2026-11-24), because app-builder has no `.env`: `DEFAULT_MAIN_HA_URL` (`https://ha.stoneyshome.com/`, Nabu Casa until 2026-12-06) and
 `DEFAULT_HOME_HA_URL` (`http://10.10.11.103:8123/`) in `api/BuildDefaults.kt`. The order, in
 `resolveMainHaUrl` / `resolveHomeHaUrl`, is: saved in Settings (`ha_url`, `backup_ha_url`), then a
 development build's `.env`, then the built-in one. A LAN address never counts as the main one:

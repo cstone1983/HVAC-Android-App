@@ -24,7 +24,7 @@ Things that follow from that:
 - **No secrets are built in.** app-builder has no `.env`, and its releases are public, so a
   release carries no Home Assistant token and no GitHub token. See "First start" below.
 - **The two Home Assistant addresses are built in** (85.0, the owner's choice): the main address
-  is Nabu Casa (`DEFAULT_MAIN_HA_URL` in `api/BuildDefaults.kt`) and the home address is
+  is `https://ha.stoneyshome.com/` (`DEFAULT_MAIN_HA_URL` in `api/BuildDefaults.kt`) and the home address is
   `http://10.10.11.103:8123/` (`DEFAULT_HOME_HA_URL`). Addresses saved in Settings > Connection
   still win. The home address is used only on the home Wi-Fi, by its saved name, on every device.
 - **This repo publishes no APK.** `.github/workflows/android-release.yml` is only a build check:
@@ -38,7 +38,7 @@ code. Home Assistant makes a long-lived access token for the device, listed unde
 in the user's profile (Security > Long-lived access tokens); the app keeps that token and nothing
 else. The password is not stored.
 
-It signs in through the built-in main address (Nabu Casa), shown under the heading, so it works on
+It signs in through the built-in main address (ha.stoneyshome.com), shown under the heading, so it works on
 any network. CHANGE SERVER ADDRESS changes it; it can't be a home network address, because the main
 address is the one used away from home.
 

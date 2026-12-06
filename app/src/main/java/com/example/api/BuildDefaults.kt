@@ -18,11 +18,12 @@ const val PLACEHOLDER_HA_TOKEN = "YOUR_HOME_ASSISTANT_TOKEN"
  * a fresh install had to be typed into. These are the house's own addresses, so every build now
  * knows them. A value saved in Settings still wins over them.
  *
- * The main address is Home Assistant Cloud (Nabu Casa) and works from anywhere. The home address
+ * The main address is the house's own HTTPS address (ha.stoneyshome.com since 2026-12-06,
+ * Nabu Casa before) and works from anywhere. The home address
  * is the Home Assistant VM on the LAN, over plain HTTP, so it is used only on the home Wi-Fi (see
  * [isHomeWifi]).
  */
-const val DEFAULT_MAIN_HA_URL = "https://g30gj85ovdsta2q4kletc4pqblr3njlx.ui.nabu.casa/"
+const val DEFAULT_MAIN_HA_URL = "https://ha.stoneyshome.com/"
 const val DEFAULT_HOME_HA_URL = "http://10.10.11.103:8123/"
 
 /**
@@ -78,7 +79,7 @@ private fun realUrl(url: String?): String? =
  * A LAN address never counts as the main address. The sign-in screen on a release used to sign in
  * at the home address and save it as the main one, which left that device sending its token to
  * the home address on whatever network it was on. Such a saved value is skipped, so the device
- * goes back to Nabu Casa away from home and keeps the home address for the home Wi-Fi.
+ * goes back to the main address away from home and keeps the home address for the home Wi-Fi.
  */
 fun resolveMainHaUrl(buildUrl: String?, savedUrl: String?): String =
     realUrl(savedUrl)?.takeIf { !isLocalAddress(it) }
@@ -123,7 +124,7 @@ data class HaStartup(val url: String, val token: String) {
  */
 fun resolveHaStartup(buildUrl: String, buildToken: String, savedUrl: String?, savedToken: String?): HaStartup {
     // The address follows [resolveMainHaUrl], like every other part of the app, so there is
-    // always one: Settings, then `.env`, then the built-in Nabu Casa address.
+    // always one: Settings, then `.env`, then the built-in main address.
     val url = resolveMainHaUrl(buildUrl, savedUrl)
     val token = when {
         buildToken.isNotEmpty() && buildToken != PLACEHOLDER_HA_TOKEN -> buildToken

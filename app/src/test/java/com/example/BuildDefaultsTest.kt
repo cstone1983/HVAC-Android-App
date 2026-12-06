@@ -82,8 +82,8 @@ class BuildDefaultsTest {
     // --- built-in addresses ---
 
     @Test
-    fun `the built-in addresses are Nabu Casa and the Home Assistant VM`() {
-        assertEquals("https://g30gj85ovdsta2q4kletc4pqblr3njlx.ui.nabu.casa/", DEFAULT_MAIN_HA_URL)
+    fun `the built-in addresses are the house HTTPS address and the Home Assistant VM`() {
+        assertEquals("https://ha.stoneyshome.com/", DEFAULT_MAIN_HA_URL)
         assertEquals("http://10.10.11.103:8123/", DEFAULT_HOME_HA_URL)
         assertFalse(isLocalAddress(DEFAULT_MAIN_HA_URL))
         assertTrue(isLocalAddress(DEFAULT_HOME_HA_URL))

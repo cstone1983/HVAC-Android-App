@@ -618,7 +618,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
     private fun buildMainUrl(): String = try { com.example.BuildConfig.HA_URL } catch (e: Exception) { "" }
     private fun buildHomeUrl(): String = try { com.example.BuildConfig.HA_BACKUP_URL } catch (e: Exception) { "" }
 
-    /** The main address: Settings, then `.env`, then the built-in Nabu Casa address. Never a LAN address. */
+    /** The main address: Settings, then `.env`, then the built-in main address. Never a LAN address. */
     private fun resolvedMainUrl(): String = HomeAssistantClient.formatBaseUrl(
         com.example.api.resolveMainHaUrl(buildMainUrl(), sharedPrefs.getString("ha_url", null))
     )
@@ -643,7 +643,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * The home Wi-Fi's name, per device. On it, the app connects to the home (backup) address
-     * instead of going out through Nabu Casa and back: a direct hop on the LAN.
+     * instead of going out through the main address and back: a direct hop on the LAN.
      *
      * It is the only way home is recognised, on every device (2026-11-24, the user's rule: the home
      * address "should only work on my home network not any network"). The wall panels used to fall
@@ -811,7 +811,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** The main address with nothing saved: `.env` on a development build, else Nabu Casa. */
+    /** The main address with nothing saved: `.env` on a development build, else the built-in one. */
     fun getDefaultHaUrl(): String =
         HomeAssistantClient.formatBaseUrl(com.example.api.resolveMainHaUrl(buildMainUrl(), null))
 
@@ -1118,7 +1118,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * The address the sign-in screen talks to: the main address, which since 85.0 always exists
-     * (Settings, `.env`, or the built-in Nabu Casa address).
+     * (Settings, `.env`, or the built-in main address).
      */
     fun signInAddress(): String {
         val target = com.example.api.signInUrl(_haUrl.value, _backupHaUrl.value)
@@ -1312,7 +1312,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
             _loginErrorMessage.value = "Paste a long-lived access token first."
             return
         }
-        // The main address (built in since 85.0: Nabu Casa) works on any network, so sign-in goes
+        // The main address (built in since 85.0) works on any network, so sign-in goes
         // there. It can be changed with CHANGE SERVER ADDRESS first.
         val formattedUrl = signInAddress()
         if (formattedUrl.isEmpty()) {
