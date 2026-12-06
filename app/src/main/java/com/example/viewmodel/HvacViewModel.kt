@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.api.HomeAssistantClient
+import com.example.api.isHaAuthStop
 import com.example.api.HomeAssistantWebSocketManager
 import com.example.api.HaConnectionState
 import com.example.api.GithubClient
@@ -76,6 +77,13 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
     init {
         instance = this
         com.example.api.HomeNetwork.init(application)
+        com.example.api.HaSession.init(application)
+        // An address saved by a sign-in before the switch to ha.stoneyshome.com (2026-12-06) is
+        // the old built-in one: forget it, so Settings shows the address actually in use.
+        val prefs = application.getSharedPreferences("hvac_settings", Context.MODE_PRIVATE)
+        if (com.example.api.isRetiredMainUrl(prefs.getString("ha_url", null))) {
+            prefs.edit().remove("ha_url").apply()
+        }
     }
 
     private val sharedPrefs = application.getSharedPreferences("hvac_settings", Context.MODE_PRIVATE)
@@ -563,11 +571,12 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
                                 mapOf("entity_id" to entityId, "value" to value)
                             )
                         } catch (e: Exception) {
-                            // Failover target retry
+                            // Failover target retry: never after a refusal or without a token.
+                            if (e.isHaAuthStop()) throw e
                             val token = resolveHaToken()
                             val alternateUrl = failoverUrl()
                             if (token.isNotEmpty() && alternateUrl.isNotEmpty()) {
-                                HomeAssistantClient.initialize(alternateUrl, token)
+                                HomeAssistantClient.initialize(alternateUrl)
                                 try {
                                     HomeAssistantClient.service.callService(
                                         "input_number",
@@ -578,7 +587,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
                                     wsManager.connect(alternateUrl, token)
                                 } catch (e2: Exception) {
                                     val originalUrl = if (_usingBackupUrl.value) _backupHaUrl.value else _haUrl.value
-                                    HomeAssistantClient.initialize(originalUrl, token)
+                                    HomeAssistantClient.initialize(originalUrl)
                                 }
                             }
                         }
@@ -605,15 +614,11 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
      * when the socket is down, so the turn_on-before-mode-before-temp ordering this app depends
      * on was never actually in force on the wall.
      *
-     * Precedence deliberately matches the login path below (a real BuildConfig value wins, then a
-     * saved one) so every path in the app agrees on which token is current. The `.env.example`
-     * placeholder counts as absent.
+     * Since 2026-12-06 it is HaSession's token: the sign-in screen's first, then a real BuildConfig
+     * value, and never one Home Assistant has refused. The REST client and the WebSocket read the
+     * same one, so every path in the app agrees on which token is current.
      */
-    private fun resolveHaToken(): String {
-        val build = try { com.example.BuildConfig.HA_TOKEN } catch (e: Exception) { "" }
-        if (build.isNotEmpty() && build != "YOUR_HOME_ASSISTANT_TOKEN") return build
-        return sharedPrefs.getString("ha_token", null).orEmpty()
-    }
+    private fun resolveHaToken(): String = com.example.api.HaSession.currentToken()
 
     private fun buildMainUrl(): String = try { com.example.BuildConfig.HA_URL } catch (e: Exception) { "" }
     private fun buildHomeUrl(): String = try { com.example.BuildConfig.HA_BACKUP_URL } catch (e: Exception) { "" }
@@ -723,7 +728,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
         if (token.isEmpty() || _haUrl.value.isBlank()) return
         android.util.Log.i("HvacViewModel", "Home network: ${if (wantLocal) "local" else "main"} address")
         _usingBackupUrl.value = wantLocal
-        HomeAssistantClient.initialize(if (wantLocal) _backupHaUrl.value else _haUrl.value, token)
+        HomeAssistantClient.initialize(if (wantLocal) _backupHaUrl.value else _haUrl.value)
         // A plain connectWithFailover would be skipped as "already connected with identical
         // settings" — the addresses are the same, only the preference changed.
         wsManager.disconnect()
@@ -769,7 +774,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
         if (_usingBackupUrl.value && _isLoggedIn.value && evaluateHomeNetwork()) {
             val token = resolveHaToken()
             if (token.isNotEmpty()) {
-                HomeAssistantClient.initialize(formattedUrl, token)
+                HomeAssistantClient.initialize(formattedUrl)
                 wsManager.connect(formattedUrl, token)
                 startSync()
             }
@@ -790,7 +795,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
         
         val token = resolveHaToken()
         if (token.isNotEmpty() && _isLoggedIn.value && !_usingBackupUrl.value) {
-            HomeAssistantClient.initialize(formattedUrl, token)
+            HomeAssistantClient.initialize(formattedUrl)
             wsManager.connect(formattedUrl, token)
             startSync()
         }
@@ -805,7 +810,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
         
         val token = resolveHaToken()
         if (token.isNotEmpty() && _isLoggedIn.value) {
-            HomeAssistantClient.initialize(formattedUrl, token)
+            HomeAssistantClient.initialize(formattedUrl)
             wsManager.connect(formattedUrl, token)
             startSync()
         }
@@ -905,11 +910,17 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
     private val _solarDiagnosticInfo = MutableStateFlow<String>("No diagnostic data collected yet.")
     val solarDiagnosticInfo: StateFlow<String> = _solarDiagnosticInfo.asStateFlow()
 
+    /**
+     * Screen resumed. Goes through the one poller: if it is running this is one more read (unless
+     * a read is already on its way, or Home Assistant is down and the back-off has not run out);
+     * if another screen's poller took over, this one takes it back. Never a second loop.
+     */
     fun forceSyncOnResume() {
-        if (_isLoggedIn.value) {
-            viewModelScope.launch {
-                fetchStates()
-            }
+        if (!com.example.api.HaSession.canSend()) return
+        if (statePoller.isRunning) {
+            viewModelScope.launch { statePoller.fetchNow(userAsked = false) }
+        } else {
+            statePoller.start()
         }
     }
 
@@ -935,6 +946,15 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
     private var lastNonOffHvacMode = sharedPrefs.getString("last_non_off_hvac_mode", "heat") ?: "heat"
 
     private var syncJob: Job? = null
+
+    /** The REST poll while the WebSocket is down: one loop per app, see StatePoller. */
+    private val statePoller: com.example.api.StatePoller by lazy {
+        com.example.api.StatePoller(
+            scope = viewModelScope,
+            fetch = { fetchStatesOnce() },
+            isLive = { wsManager.connectionState.value.isConnected }
+        )
+    }
 
     /**
      * The WebSocket state collector. Held so a re-login replaces it instead of leaving the old
@@ -1003,7 +1023,9 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
         val savedToken = sharedPrefs.getString("ha_token", null)
 
         val buildUrl = buildMainUrl()
-        val buildToken = try { com.example.BuildConfig.HA_TOKEN } catch (ex: Exception) { "" }
+        // No token built in from `.env` is used (2026-12-06): the only token is the one Home
+        // Assistant made when this device signed in (HaSession).
+        val buildToken = ""
 
         val startup = com.example.api.resolveHaStartup(buildUrl, buildToken, savedUrl, savedToken)
         val finalUrl = startup.url
@@ -1012,11 +1034,31 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
         startUpdateSync()
         startWeatherSync()
 
-        HomeAssistantClient.initialize(finalUrl, finalToken)
+        HomeAssistantClient.initialize(finalUrl)
         // A release from app-builder has no token built in, so a fresh install starts on the
         // sign-in screen and keeps the token it is given there. This was always `true`, which
-        // left such an install on an empty dashboard with no way to sign in.
-        _isLoggedIn.value = startup.signedIn
+        // left such an install on an empty dashboard with no way to sign in. A token Home
+        // Assistant has refused counts as none.
+        _isLoggedIn.value = startup.signedIn && com.example.api.HaSession.canSend()
+        if (com.example.api.HaSession.currentToken().isEmpty() && startup.signedIn) {
+            showRefusalOnSignIn(null)
+        } else if (com.example.api.HaSession.oldTokenCleared && !startup.signedIn) {
+            _loginErrorMessage.value =
+                "This version only uses the sign-in made with your Home Assistant username and password. Sign in once more."
+        }
+
+        // Home Assistant refused this device's token, anywhere in the app: every request has
+        // already stopped (HaSession). Stop the poll and show the sign-in screen with why.
+        viewModelScope.launch {
+            com.example.api.HaSession.refusal.collect { refusal ->
+                if (refusal != null) {
+                    statePoller.stop()
+                    syncJob?.cancel()
+                    _isLoggedIn.value = false
+                    showRefusalOnSignIn(refusal)
+                }
+            }
+        }
 
         // Off the main thread.
         //
@@ -1083,7 +1125,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
                     val token = resolveHaToken()
                     val targetUrl = if (usingBackup) _backupHaUrl.value else _haUrl.value
                     if (token.isNotEmpty() && targetUrl.isNotEmpty()) {
-                        HomeAssistantClient.initialize(targetUrl, token)
+                        HomeAssistantClient.initialize(targetUrl)
                     }
                 }
             }
@@ -1102,14 +1144,16 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
      * in the app reads it from here (see [resolveHaToken]).
      */
     private fun storeSignIn(formattedUrl: String, token: String) {
-        val edit = sharedPrefs.edit()
-            .putString("ha_token", token)
-            .putBoolean("logged_in", true)
+        // Replaces the old token everywhere at once (the REST client and the WebSocket read it
+        // from HaSession for every request), lifts the stop after a refusal, and wins over a
+        // token built in from `.env`.
+        com.example.api.HaSession.signedIn(token)
         // A LAN address is never saved as the main one (see resolveMainHaUrl).
-        if (!com.example.api.isLocalAddress(formattedUrl)) edit.putString("ha_url", formattedUrl)
-        edit.apply()
+        if (!com.example.api.isLocalAddress(formattedUrl)) {
+            sharedPrefs.edit().putString("ha_url", formattedUrl).apply()
+        }
 
-        HomeAssistantClient.initialize(formattedUrl, token)
+        HomeAssistantClient.initialize(formattedUrl)
         _haUrl.value = resolvedMainUrl()
         _isLoggedIn.value = true
         _loginErrorMessage.value = null
@@ -1321,7 +1365,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
         }
         signInRequest {
             try {
-                val states = HomeAssistantClient.createService(formattedUrl, cleanToken).getStates()
+                val states = HomeAssistantClient.probeStates(formattedUrl, cleanToken)
                 if (states.isNotEmpty()) {
                     storeSignIn(formattedUrl, cleanToken)
                 } else {
@@ -1348,7 +1392,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
             _loginErrorMessage.value = "Clearing existing sessions..."
             try {
                 // Get saved token and URL
-                val savedToken = sharedPrefs.getString("ha_token", null)
+                val savedToken = com.example.api.HaSession.currentToken().takeIf { it.isNotEmpty() }
                 val targetUrl = _haUrl.value
 
                 if (!targetUrl.isNullOrEmpty() && !savedToken.isNullOrEmpty()) {
@@ -1365,12 +1409,13 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 android.util.Log.w("HomeAssistantAuth", "Clear sessions network request failed: ${e.localizedMessage}")
             } finally {
-                // Clear local preference state
-                sharedPrefs.edit()
-                    .remove("ha_token")
-                    .remove("ha_username")
-                    .putBoolean("logged_in", false)
-                    .apply()
+                // Clear local preference state, and stop everything that talks to Home Assistant:
+                // with no token nothing may be sent (a request without one is a failed login too).
+                com.example.api.HaSession.signOut()
+                sharedPrefs.edit().remove("ha_username").apply()
+                statePoller.stop()
+                syncJob?.cancel()
+                wsManager.disconnect()
 
                 // Clear WebView cookies/tokens
                 try {
@@ -1399,11 +1444,18 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
         _usingBackupUrl.value = home && _backupHaUrl.value.isNotBlank()
         val targetUrl = if (_usingBackupUrl.value) _backupHaUrl.value else _haUrl.value
         val token = resolveHaToken()
-        if (token.isNotEmpty() && targetUrl.isNotEmpty() && targetUrl != "https://localhost/") {
-            HomeAssistantClient.initialize(targetUrl, token)
+        watchNetworkChanges()
+        // No token, or one Home Assistant refused: nothing is sent, not even a poll. This loop
+        // used to run regardless, and a request without a token is a failed login too.
+        if (!com.example.api.HaSession.canSend()) {
+            statePoller.stop()
+            syncJob?.cancel()
+            return
+        }
+        if (targetUrl.isNotEmpty() && targetUrl != "https://localhost/") {
+            HomeAssistantClient.initialize(targetUrl)
             wsManager.connectWithFailover(_haUrl.value, _backupHaUrl.value, token, preferBackup = _usingBackupUrl.value)
         }
-        watchNetworkChanges()
         // The background service may have opened the remote connection before this ran, in which
         // case the connect above was skipped as a duplicate. Correct it once things settle.
         viewModelScope.launch {
@@ -1411,70 +1463,76 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
             applyHomeNetworkPreference()
         }
 
+        // The poll while the WebSocket is down (first read straight away, while the socket's
+        // handshake completes). One loop for the whole app; starting it again does nothing.
         syncJob?.cancel()
-        syncJob = viewModelScope.launch {
-            // Initial fetch to populate state while WebSocket handshake completes
-            fetchStates()
-            while (true) {
-                // The WebSocket pushes every change while healthy. When it isn't, fall back to polling
-                // and poll fast, so the dashboard never sits on stale data for a full minute.
-                val connected = wsManager.connectionState.value.isConnected
-                delay(if (connected) 30_000L else 8_000L)
-                if (!wsManager.connectionState.value.isConnected) {
-                    fetchStates()
-                }
-            }
+        statePoller.start()
+    }
+
+    /** The sign-in screen's message after a refusal: when, what and why, from the local log. */
+    private fun showRefusalOnSignIn(refusal: com.example.api.HaRefusal?) {
+        val last = refusal?.logLine() ?: com.example.api.HaSession.refusalLog().lastOrNull()
+        _loginErrorMessage.value = if (last != null) {
+            "Home Assistant refused this device's sign-in, so the app stopped sending anything. Sign in again.\nLast refusal: $last"
+        } else {
+            "Home Assistant refused this device's sign-in, so the app stopped sending anything. Sign in again."
         }
     }
+
+    /** The local log of refused requests (time, code, endpoint), newest last. */
+    fun refusalLog(): List<String> = com.example.api.HaSession.refusalLog()
 
     /** How long a one-shot action message stays on screen before clearing itself. */
     fun clearFeedback() {
         _actionFeedback.value = null
     }
 
-    suspend fun fetchStates() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    /**
+     * One read of the states now, through the one poller: skipped when a read is already on its
+     * way, and never sent without a token or after a refusal. [userAsked] (a refresh button) does
+     * not wait out the back-off after a connection error; anything the app asks for on its own
+     * does.
+     */
+    suspend fun fetchStates(userAsked: Boolean = false): com.example.api.PollResult =
+        statePoller.fetchNow(userAsked)
+
+    /**
+     * The read itself, called only by [statePoller]. One request, and one at the other address
+     * (main, or home on the home Wi-Fi) when the first could not connect. This used to make three
+     * tries 2 seconds apart at each address on any error, a 401 included: six failed logins per
+     * poll with a refused token. A refusal now ends it at the first answer.
+     */
+    private suspend fun fetchStatesOnce(): com.example.api.PollResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         var responseList: List<com.example.api.EntityState>? = null
         var lastException: Exception? = null
-        val maxAttempts = 3
 
-        for (attempt in 1..maxAttempts) {
-            try {
-                responseList = HomeAssistantClient.service.getStates()
-                break
-            } catch (e: Exception) {
-                lastException = e
-                if (attempt < maxAttempts) {
-                    delay(2000) // quiet reconnection wait
-                }
-            }
+        try {
+            responseList = HomeAssistantClient.service.getStates()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e.isHaAuthStop()) return@withContext com.example.api.PollResult.STOPPED
+            lastException = e
         }
 
-        // If fetch failed, try to flip to the alternative connection address (backup vs primary)
-        if (responseList == null && _isLoggedIn.value) {
-            val token = resolveHaToken()
-            if (token.isNotEmpty()) {
-                val alternateUrl = failoverUrl()
-                if (alternateUrl.isNotEmpty() && alternateUrl != "https://localhost/") {
-                    HomeAssistantClient.initialize(alternateUrl, token)
-                    for (attempt in 1..maxAttempts) {
-                        try {
-                            responseList = HomeAssistantClient.service.getStates()
-                            _usingBackupUrl.value = !_usingBackupUrl.value
-                            wsManager.connect(alternateUrl, token)
-                            lastException = null
-                            break
-                        } catch (e: Exception) {
-                            lastException = e
-                            if (attempt < maxAttempts) {
-                                delay(2000)
-                            }
-                        }
-                    }
-                    if (responseList == null) {
-                        // Revert back to original url client state
-                        val originalUrl = if (_usingBackupUrl.value) _backupHaUrl.value else _haUrl.value
-                        HomeAssistantClient.initialize(originalUrl, token)
-                    }
+        // Could not connect: try the other address once (main, or home on the home Wi-Fi).
+        if (responseList == null && com.example.api.HaSession.canSend()) {
+            val alternateUrl = failoverUrl()
+            if (alternateUrl.isNotEmpty() && alternateUrl != "https://localhost/") {
+                HomeAssistantClient.initialize(alternateUrl)
+                try {
+                    responseList = HomeAssistantClient.service.getStates()
+                    _usingBackupUrl.value = !_usingBackupUrl.value
+                    wsManager.connect(alternateUrl)
+                    lastException = null
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastException = e
+                    // Back to the original address
+                    val originalUrl = if (_usingBackupUrl.value) _backupHaUrl.value else _haUrl.value
+                    HomeAssistantClient.initialize(originalUrl)
+                    if (e.isHaAuthStop()) return@withContext com.example.api.PollResult.STOPPED
                 }
             }
         }
@@ -1487,12 +1545,15 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 _uiState.value = HvacUiState.Error("Connectivity error: Reconnection failed. ${lastException?.localizedMessage ?: "Unknown error"}")
             }
-            return@withContext
+            return@withContext com.example.api.PollResult.FAILED
         }
 
         // Layout and software updates are handled dynamically by the persistent startUpdateSync() background task.
         val statesMap = responseList.associateBy { it.entity_id }
+        // The background service's alarm watch reads these instead of polling on its own.
+        com.example.api.StatePoller.publish(statesMap)
         processStatesMap(statesMap)
+        com.example.api.PollResult.OK
     }
 
     fun processStatesMap(statesMap: Map<String, com.example.api.EntityState>) {
@@ -2963,11 +3024,13 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
                             success = true
                         }
                     } catch (e: Exception) {
+                        // A refusal (or no token) is not a connection problem: no second address.
+                        if (e.isHaAuthStop()) throw e
                         // Try to failover to primary or backup depending on which is currently configured and inactive
                         val token = resolveHaToken()
                         val alternateUrl = failoverUrl()
                         if (token.isNotEmpty() && alternateUrl.isNotEmpty() && alternateUrl != "https://localhost/") {
-                            HomeAssistantClient.initialize(alternateUrl, token)
+                            HomeAssistantClient.initialize(alternateUrl)
                             try {
                                 val response = HomeAssistantClient.service.callService(domain, service, payload)
                                 if (response.isSuccessful) {
@@ -2978,7 +3041,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
                             } catch (e2: Exception) {
                                 // Restore original Client if alternate failed
                                 val originalUrl = if (_usingBackupUrl.value) _backupHaUrl.value else _haUrl.value
-                                HomeAssistantClient.initialize(originalUrl, token)
+                                HomeAssistantClient.initialize(originalUrl)
                                 throw e2
                             }
                         } else {
@@ -5133,6 +5196,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         weatherSyncJob?.cancel()
         syncJob?.cancel()
+        statePoller.stop()
         updateSyncJob?.cancel()
         stateProcessingJob?.cancel()
         offlineDebounceJob?.cancel()

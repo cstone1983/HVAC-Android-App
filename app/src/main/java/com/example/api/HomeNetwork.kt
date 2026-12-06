@@ -46,9 +46,13 @@ object HomeNetwork {
         null
     }
 
+    /** Unit tests only: answers [onHomeWifi] (a fake Home Assistant listens on localhost). */
+    @Volatile
+    internal var homeWifiForTests: Boolean? = null
+
     /** True only on the home Wi-Fi. Any doubt (no context, no saved name, no readable name) is false. */
     fun onHomeWifi(context: Context? = appContext): Boolean = try {
-        isHomeWifi(savedHomeSsid(context), currentSsid(context))
+        homeWifiForTests ?: isHomeWifi(savedHomeSsid(context), currentSsid(context))
     } catch (e: Exception) {
         Log.w(TAG, "Could not tell whether this is the home Wi-Fi", e)
         false

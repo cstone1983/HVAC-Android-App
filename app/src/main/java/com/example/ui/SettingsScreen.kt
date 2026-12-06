@@ -773,7 +773,27 @@ private fun ConnectionPage(viewModel: HvacViewModel) {
             primary = viewModel.getDefaultHaUrl()
         }
     }
-    Text("The access token is built into the app and isn't shown here.", fontSize = 11.sp, color = Color.White.copy(alpha = 0.4f))
+    Text("The access token is never shown here.", fontSize = 11.sp, color = Color.White.copy(alpha = 0.4f))
+    RefusalLogSection(viewModel)
+}
+
+/**
+ * The local log of requests Home Assistant refused (time, code, endpoint, which part of the app),
+ * newest first. Each refusal stops every request until the next sign-in, so this is normally
+ * empty or short; it is here so the next ban can be traced to its cause.
+ */
+@Composable
+private fun RefusalLogSection(viewModel: HvacViewModel) {
+    val refusal by com.example.api.HaSession.refusal.collectAsStateWithLifecycle()
+    val lines = remember(refusal) { viewModel.refusalLog().takeLast(10).reversed() }
+    Text(
+        if (lines.isEmpty()) "Refused requests: none recorded." else "Refused requests (newest first):",
+        fontSize = 12.sp,
+        color = Color.White.copy(alpha = 0.6f)
+    )
+    lines.forEach { line ->
+        Text(line, fontSize = 11.sp, color = Color(0xFFF0A92A))
+    }
 }
 
 /**

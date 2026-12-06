@@ -480,7 +480,7 @@ fun HvacDashboard(
                                         .clip(com.example.ui.theme.themedShape(18.dp))
                                         .background(Color.White.copy(alpha = 0.06f))
                                         .clickable {
-                                            scope.launch { viewModel.fetchStates() }
+                                            scope.launch { viewModel.fetchStates(userAsked = true) }
                                         }
                                         .padding(horizontal = 12.dp, vertical = 8.dp)
                                 ) {
@@ -1550,7 +1550,7 @@ fun HvacDashboardContent(
                                 .fillMaxWidth()
                                 .background(Color.White.copy(alpha = 0.05f), com.example.ui.theme.themedShape(12.dp))
                                 .clickable {
-                                    scope.launch { viewModel.fetchStates() }
+                                    scope.launch { viewModel.fetchStates(userAsked = true) }
                                 }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1617,7 +1617,7 @@ fun HvacDashboardContent(
                     } else {
                         // Collapsed Bottom Controls
                         IconButton(
-                            onClick = { scope.launch { viewModel.fetchStates() } },
+                            onClick = { scope.launch { viewModel.fetchStates(userAsked = true) } },
                             modifier = Modifier
                                 .size(36.dp)
                                 .background(connectionColor.copy(alpha = 0.15f), com.example.ui.theme.themedShape(18.dp))

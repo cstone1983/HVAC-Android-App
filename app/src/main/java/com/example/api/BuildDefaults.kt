@@ -82,9 +82,21 @@ private fun realUrl(url: String?): String? =
  * goes back to the main address away from home and keeps the home address for the home Wi-Fi.
  */
 fun resolveMainHaUrl(buildUrl: String?, savedUrl: String?): String =
-    realUrl(savedUrl)?.takeIf { !isLocalAddress(it) }
+    realUrl(savedUrl)?.takeIf { !isLocalAddress(it) && !isRetiredMainUrl(it) }
         ?: realUrl(buildUrl)?.takeIf { !isLocalAddress(it) }
         ?: DEFAULT_MAIN_HA_URL
+
+/**
+ * Main addresses the app used to have built in. A device that signed in before the switch to
+ * ha.stoneyshome.com (2026-12-06) saved the old Nabu Casa address as its own, and kept using it
+ * after the switch. Such a saved value now counts as absent, so it moves to the current one.
+ */
+val RETIRED_MAIN_HA_URLS = listOf("https://g30gj85ovdsta2q4kletc4pqblr3njlx.ui.nabu.casa/")
+
+fun isRetiredMainUrl(url: String?): Boolean {
+    val clean = url?.trim()?.lowercase()?.trimEnd('/') ?: return false
+    return RETIRED_MAIN_HA_URLS.any { it.lowercase().trimEnd('/') == clean }
+}
 
 /** The home address: the one saved in Settings, then one built in from `.env`, then [DEFAULT_HOME_HA_URL]. */
 fun resolveHomeHaUrl(buildUrl: String?, savedUrl: String?): String =
@@ -119,16 +131,19 @@ data class HaStartup(val url: String, val token: String) {
 }
 
 /**
- * For the token, a real value built into the app wins, then the saved one, as everywhere else in
- * the app. The `.env.example` placeholders count as absent.
+ * For the token, the one saved by the sign-in screen, then a real value built into the app. The
+ * `.env.example` placeholders count as absent.
  */
 fun resolveHaStartup(buildUrl: String, buildToken: String, savedUrl: String?, savedToken: String?): HaStartup {
     // The address follows [resolveMainHaUrl], like every other part of the app, so there is
     // always one: Settings, then `.env`, then the built-in main address.
     val url = resolveMainHaUrl(buildUrl, savedUrl)
+    // The token from the sign-in screen wins over one built in from `.env` (2026-12-06): signing
+    // in again has to replace whatever the app was using, or a refused built-in token would keep
+    // being sent. Same order as HaAuthGate, which every request goes through.
     val token = when {
-        buildToken.isNotEmpty() && buildToken != PLACEHOLDER_HA_TOKEN -> buildToken
         !savedToken.isNullOrEmpty() -> savedToken
+        buildToken.isNotEmpty() && buildToken != PLACEHOLDER_HA_TOKEN -> buildToken
         else -> ""
     }
     return HaStartup(url, token)

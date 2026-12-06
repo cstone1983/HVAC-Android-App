@@ -16,6 +16,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.api.HomeAssistantClient
+import com.example.api.isHaAuthStop
 import com.example.api.HomeAssistantWebSocketManager
 import com.example.viewmodel.HvacViewModel
 import com.example.viewmodel.HvacUiState
@@ -479,16 +480,17 @@ class HvacForegroundService : Service() {
             // so the WebSocket's own failover could send the token to it on any network. Now the
             // home address is only started on at home, and the WebSocket re-checks before every
             // attempt.
-            val buildToken = try { com.example.BuildConfig.HA_TOKEN } catch (e: Exception) { "" }
             com.example.api.HomeNetwork.init(applicationContext)
+            com.example.api.HaSession.init(applicationContext)
             val url = com.example.api.HomeNetwork.mainUrl(applicationContext)
             val backupUrl = com.example.api.HomeNetwork.homeUrl(applicationContext)
             val atHome = com.example.api.HomeNetwork.onHomeWifi(applicationContext)
-            val token = buildToken.takeIf { it.isNotEmpty() && it != "YOUR_HOME_ASSISTANT_TOKEN" }
-                ?: sharedPrefs.getString("ha_token", null).orEmpty()
+            // The token is HaSession's (2026-12-06): the sign-in screen's, never one Home
+            // Assistant has refused. None means no connection at all, not one without a token.
+            val token = com.example.api.HaSession.currentToken()
 
-            if (url.isNotEmpty() && token.isNotEmpty()) {
-                HomeAssistantClient.initialize(if (atHome) backupUrl else url, token)
+            if (url.isNotEmpty() && com.example.api.HaSession.canSend()) {
+                HomeAssistantClient.initialize(if (atHome) backupUrl else url)
                 wsManager.connectWithFailover(url, backupUrl, token, preferBackup = atHome)
             }
 
@@ -513,7 +515,7 @@ class HvacForegroundService : Service() {
                 // The WebSocket, plus a REST check every ten seconds while the socket is down. The
                 // siren used to listen to the socket alone, so during a connection drop — exactly
                 // when the app falls back to polling — a triggered alarm never sounded the panels.
-                kotlinx.coroutines.flow.merge(wsManager.states, alarmFallbackFeed()).collect { statesMap ->
+                kotlinx.coroutines.flow.merge(wsManager.states, com.example.api.StatePoller.polledStates, alarmFallbackFeed()).collect { statesMap ->
                     val alarmCfg = HvacViewModel.getInstance()?.getActiveLayoutConfig()?.alarm
                     val alarmId = alarmCfg?.entityId ?: "alarm_control_panel.alarmo"
                     // One decision, read once: wall panel or phone. Everything below follows from it
@@ -763,7 +765,7 @@ class HvacForegroundService : Service() {
                     target = mapOf("entity_id" to "input_select.global_hvac_mode")
                 )
                 if (!success) {
-                    HomeAssistantClient.initialize(url, token)
+                    HomeAssistantClient.initialize(url)
                     HomeAssistantClient.service.callService(
                         "input_select",
                         "select_option",
@@ -781,38 +783,54 @@ class HvacForegroundService : Service() {
 
     /** The address the connection would use right now, and the token (BuildConfig first, then saved). */
     private fun resolveHaCredentials(): Pair<String, String> {
-        val prefs = getSharedPreferences("hvac_settings", Context.MODE_PRIVATE)
-        val buildToken = try { com.example.BuildConfig.HA_TOKEN } catch (e: Exception) { "" }
+        com.example.api.HaSession.init(applicationContext)
         // At home the home address, anywhere else the main one (HomeNetwork decides).
         val url = if (com.example.api.HomeNetwork.onHomeWifi(applicationContext)) {
             com.example.api.HomeNetwork.homeUrl(applicationContext)
         } else {
             com.example.api.HomeNetwork.mainUrl(applicationContext)
         }
-        val token = buildToken.takeIf { it.isNotEmpty() && it != "YOUR_HOME_ASSISTANT_TOKEN" }
-            ?: prefs.getString("ha_token", null).orEmpty()
+        val token = if (com.example.api.HaSession.canSend()) com.example.api.HaSession.currentToken() else ""
         return url to token
     }
 
     /**
-     * The alarm entity over REST, every ten seconds, but only while the WebSocket is down — the
-     * socket carries it the rest of the time. Fed into the same watcher as the socket, so the
-     * siren, notifications and beeps behave identically whichever path the state arrived by.
+     * The alarm entity over REST, but only while the WebSocket is down — the socket carries it the
+     * rest of the time. Fed into the same watcher as the socket, so the siren, notifications and
+     * beeps behave identically whichever path the state arrived by.
+     *
+     * Since 2026-12-06 it sends nothing without a token or after Home Assistant has refused one
+     * (it used to ask every ten seconds regardless, which counted as a failed login each time),
+     * nothing while the app's own poll is running (its results arrive through
+     * StatePoller.polledStates instead), and after a connection error, a timeout or a 5xx it waits
+     * 2 s, 5 s, 15 s, 30 s, then 60 s before asking again.
      */
     private fun alarmFallbackFeed(): kotlinx.coroutines.flow.Flow<Map<String, com.example.api.EntityState>> =
         kotlinx.coroutines.flow.flow {
             val ws = HomeAssistantWebSocketManager.getInstance(applicationContext)
+            val backoff = com.example.api.HaBackoff()
+            var wait = 10_000L
             while (true) {
-                delay(10_000L)
+                delay(wait)
+                wait = 10_000L
                 if (ws.connectionState.value.isConnected) continue
+                if (!com.example.api.HaSession.canSend()) continue
+                if (com.example.api.StatePoller.anyRunning()) continue
                 val alarmId = HvacViewModel.getInstance()?.getActiveLayoutConfig()?.alarm?.entityId
                     ?: "alarm_control_panel.alarmo"
                 val node = try {
                     HomeAssistantClient.service.getState(alarmId)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
+                    // A refusal has already stopped everything (canSend is false from now on).
+                    if (!e.isHaAuthStop()) wait = backoff.next().coerceAtLeast(2_000L)
                     null
                 }
-                if (node != null) emit(mapOf(alarmId to node))
+                if (node != null) {
+                    backoff.reset()
+                    emit(mapOf(alarmId to node))
+                }
             }
         }
 

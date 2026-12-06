@@ -68,9 +68,16 @@ class BuildDefaultsTest {
     }
 
     @Test
-    fun `a real built-in token wins over a saved one, as before`() {
+    fun `a token from the sign-in screen wins over a built-in one`() {
         val s = resolveHaStartup("https://ha.example/", "built-token", "https://saved.example/", "saved-token")
-        assertEquals("built-token", s.token)
+        assertEquals("saved-token", s.token)
+    }
+
+    @Test
+    fun `the old built-in Nabu Casa address saved by an earlier sign-in moves to the current one`() {
+        assertEquals(DEFAULT_MAIN_HA_URL, resolveMainHaUrl(null, "https://g30gj85ovdsta2q4kletc4pqblr3njlx.ui.nabu.casa/"))
+        assertEquals(DEFAULT_MAIN_HA_URL, resolveMainHaUrl(null, "https://G30GJ85OVDSTA2Q4KLETC4PQBLR3NJLX.ui.nabu.casa"))
+        assertEquals("https://other.ui.nabu.casa/", resolveMainHaUrl(null, "https://other.ui.nabu.casa/"))
     }
 
     @Test

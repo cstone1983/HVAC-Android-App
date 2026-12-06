@@ -70,23 +70,21 @@ class CarHaRepositoryHelper private constructor(private val appContext: Context)
         // Addresses (2026-11-24): the same main and home addresses as the rest of the app. In the
         // car the phone is almost never on the home Wi-Fi, and the home address is then not used
         // at all (the WebSocket checks before every attempt).
-        val buildToken = try { com.example.BuildConfig.HA_TOKEN } catch (e: Exception) { "" }
+        //
+        // The token is HaSession's (2026-12-06), like everywhere else: the sign-in screen's, never
+        // one Home Assistant has refused. Without one the car connects to nothing.
         com.example.api.HomeNetwork.init(appContext)
+        com.example.api.HaSession.init(appContext)
         val url = com.example.api.HomeNetwork.mainUrl(appContext)
         val backupUrl = com.example.api.HomeNetwork.homeUrl(appContext)
         val atHome = com.example.api.HomeNetwork.onHomeWifi(appContext)
-        val token = if (buildToken.isNotBlank() && buildToken != "YOUR_HOME_ASSISTANT_TOKEN") {
-            buildToken
-        } else {
-            prefs.getString("ha_token", null).orEmpty()
-        }
 
-        if (url.isNotBlank() && token.isNotBlank()) {
+        if (url.isNotBlank() && com.example.api.HaSession.canSend()) {
             Log.d(TAG, "Initializing Car Home Assistant connection to $url")
-            HomeAssistantClient.initialize(if (atHome) backupUrl else url, token)
-            wsManager.connectWithFailover(url, backupUrl, token, preferBackup = atHome)
+            HomeAssistantClient.initialize(if (atHome) backupUrl else url)
+            wsManager.connectWithFailover(url, backupUrl, preferBackup = atHome)
         } else {
-            Log.w(TAG, "No HA credentials found in SharedPreferences")
+            Log.w(TAG, "Not signed in to Home Assistant (or the token was refused); not connecting")
         }
     }
 

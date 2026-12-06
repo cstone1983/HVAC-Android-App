@@ -5,9 +5,11 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 object HomeAssistantClient {
@@ -44,40 +46,19 @@ object HomeAssistantClient {
         }
 
     /**
-     * The token every request is signed with. Read by the shared interceptor at call time, so a
-     * new token does not require a new client.
-     */
-    @Volatile
-    private var activeToken: String = ""
-
-    /**
      * One OkHttpClient for the whole app, built once.
      *
      * Every call to [createService] used to build its own, and each OkHttpClient brings a
-     * ConnectionPool and a Dispatcher with its own thread pool. [initialize] is called on login,
-     * from the foreground service, and — the expensive one — from the failover path in
-     * `fetchStates`, twice per failed poll. During an outage that polls every 8 seconds, so the
-     * app was minting a fresh connection pool and thread pool several times a minute and leaving
-     * the old ones to expire on their own. Sharing one client also means sockets are actually
-     * reused between the state poll, the history fetches and the service.
+     * ConnectionPool and a Dispatcher with its own thread pool. Sharing one client also means
+     * sockets are actually reused between the state poll, the history fetches and the service.
+     *
+     * The token is read from [HaSession] for every request (2026-12-06). This client used to keep
+     * one global token, set by whichever caller had last called [initialize], and to send a
+     * request with no Authorization header at all when it had none. Home Assistant counts both a
+     * refused token and a missing one as a failed login, and bans the address after five.
      */
     private val sharedClient: OkHttpClient by lazy {
-        val authInterceptor = Interceptor { chain ->
-            // The home address is plain HTTP and only for the home Wi-Fi (see HomeNetwork). A
-            // request for it anywhere else stops here, before the token is attached. The caller
-            // sees an ordinary network error, which every caller already handles.
-            val requestUrl = chain.request().url.toString()
-            if (!HomeNetwork.mayUse(requestUrl)) {
-                throw java.io.IOException("The home address is only used on the home Wi-Fi")
-            }
-            val builder = chain.request().newBuilder()
-                .header("Content-Type", "application/json")
-            val token = activeToken
-            if (token.isNotEmpty()) {
-                builder.header("Authorization", "Bearer $token")
-            }
-            chain.proceed(builder.build())
-        }
+        val authInterceptor = Interceptor { chain -> authorize(chain) }
 
         OkHttpClient.Builder()
             .addInterceptor(authInterceptor)
@@ -88,13 +69,78 @@ object HomeAssistantClient {
             // retried, doubling the work at exactly the wrong moment.
             .readTimeout(90, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            // Re-sends only when a connection fails before an answer, never on a 401 or 403 (no
+            // Authenticator is set), so it cannot turn one refusal into several.
             .retryOnConnectionFailure(true)
             .build()
     }
 
-    fun createService(baseUrl: String, token: String): HomeAssistantApi {
+    /**
+     * Every REST request to Home Assistant goes through here:
+     * - The home address is plain HTTP and only for the home Wi-Fi (see HomeNetwork). A request
+     *   for it anywhere else stops here, before the token is attached.
+     * - Once Home Assistant has refused this device's token, nothing is sent until a new sign-in.
+     * - No token, no request: one without an Authorization header is a failed login too.
+     * - A 401 or 403 stops everything (HaSession.reportRefused) and is never retried.
+     */
+    private fun authorize(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        if (!HomeNetwork.mayUse(request.url.toString())) {
+            throw IOException("The home address is only used on the home Wi-Fi")
+        }
+        if (HaSession.isRefused()) {
+            throw HaAuthRefusedException("Home Assistant refused this device's token. Sign in again.")
+        }
+        var token = HaSession.currentToken()
+        if (token.isEmpty()) {
+            throw HaNotSignedInException("Not signed in to Home Assistant")
+        }
+        // Until Home Assistant has accepted this token once, one request at a time: the others
+        // wait here for its answer, and stop if it was a refusal.
+        var holdingProbe = false
+        if (!HaSession.isConfirmed(token)) {
+            if (!HaSession.acquireProbe(PROBE_WAIT_MS)) {
+                throw IOException("Still waiting for Home Assistant to answer the first request")
+            }
+            holdingProbe = true
+            token = HaSession.currentToken()
+            if (HaSession.isRefused() || token.isEmpty()) {
+                HaSession.releaseProbe()
+                if (HaSession.isRefused()) {
+                    throw HaAuthRefusedException("Home Assistant refused this device's token. Sign in again.")
+                }
+                throw HaNotSignedInException("Not signed in to Home Assistant")
+            }
+            if (HaSession.isConfirmed(token)) {
+                HaSession.releaseProbe()
+                holdingProbe = false
+            }
+        }
+        try {
+            val response = chain.proceed(
+                request.newBuilder()
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer $token")
+                    .build()
+            )
+            if (response.code == 401 || response.code == 403) {
+                val code = response.code
+                response.close()
+                HaSession.reportRefused(code, "${request.method} ${request.url.encodedPath}", "rest", token)
+                throw HaAuthRefusedException("Home Assistant refused this device's token ($code). Sign in again.")
+            }
+            // Anything below 500 got past Home Assistant's token check.
+            if (response.code < 500) HaSession.confirm(token)
+            return response
+        } finally {
+            if (holdingProbe) HaSession.releaseProbe()
+        }
+    }
+
+    private const val PROBE_WAIT_MS = 30_000L
+
+    fun createService(baseUrl: String): HomeAssistantApi {
         val formattedUrl = formatBaseUrl(baseUrl)
-        activeToken = token
 
         // Retrofit instances are cheap; the client they share is not. Only the base URL differs
         // between primary and backup, so this is all that needs rebuilding on failover.
@@ -129,11 +175,34 @@ object HomeAssistantClient {
             .create(HomeAssistantApi::class.java)
     }
 
+    /**
+     * One read of the states with a token that has not been stored yet: the paste-a-token sign-in.
+     * Sent once, outside the shared client, so a wrong token is one failed attempt and does not
+     * stop the app (there is nothing running to stop). A 401 comes back as a retrofit2.HttpException.
+     */
+    suspend fun probeStates(baseUrl: String, token: String): List<EntityState> {
+        if (!HomeNetwork.mayUse(baseUrl)) throw IOException("The home address is only used on the home Wi-Fi")
+        val probeClient = authFlowClient.newBuilder()
+            .retryOnConnectionFailure(false)
+            .addInterceptor { chain ->
+                chain.proceed(chain.request().newBuilder().header("Authorization", "Bearer ${token.trim()}").build())
+            }
+            .build()
+        return Retrofit.Builder()
+            .baseUrl(formatBaseUrl(baseUrl))
+            .client(probeClient)
+            .addConverterFactory(MoshiConverterFactory.create(moshi))
+            .build()
+            .create(HomeAssistantApi::class.java)
+            .getStates()
+    }
+
     @Volatile
     private var activeService: HomeAssistantApi? = null
 
-    fun initialize(url: String, token: String) {
-        activeService = createService(url, token)
+    /** Points REST requests at [url]. The token always comes from HaSession. */
+    fun initialize(url: String) {
+        activeService = createService(url)
     }
 
     val service: HomeAssistantApi
@@ -148,16 +217,9 @@ object HomeAssistantClient {
                         } catch (e: Exception) {
                             ""
                         }
-                        val buildToken = try {
-                            BuildConfig.HA_TOKEN
-                        } catch (e: Exception) {
-                            ""
-                        }
                         // Nothing has initialized the client yet: the main address, by the same
                         // rule as everywhere else, rather than the build's placeholder.
-                        val finalUrl = resolveMainHaUrl(buildUrl, null)
-                        val token = buildToken.takeIf { it.isNotEmpty() && it != PLACEHOLDER_HA_TOKEN }.orEmpty()
-                        s = createService(finalUrl, token)
+                        s = createService(resolveMainHaUrl(buildUrl, null))
                         activeService = s
                     }
                 }

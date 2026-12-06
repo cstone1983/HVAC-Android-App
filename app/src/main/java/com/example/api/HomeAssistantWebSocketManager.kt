@@ -55,8 +55,6 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
         private const val TAG = "HA_WS_Manager"
         private const val PING_INTERVAL_MS = 15_000L
         private const val PING_TIMEOUT_MS = 5_000L
-        private const val MIN_BACKOFF_MS = 1_000L
-        private const val MAX_BACKOFF_MS = 10_000L
         private const val HOST_FAILOVER_THRESHOLD = 2
         private const val RECONCILE_INTERVAL_MS = 300_000L
 
@@ -128,7 +126,36 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
      * primary/backup every two attempts. The panel showed a generic "Network error" and never
      * said the token was the problem.
      */
-    @Volatile private var authRejected = false
+    private val authRejected: Boolean get() = !HaSession.canSend()
+
+    /** The token sent in the last auth message, so a refusal is reported against the right one. */
+    @Volatile private var lastTokenSent: String = ""
+
+    /**
+     * Whether this socket holds HaSession's one permit for a token Home Assistant has not
+     * accepted yet. Released on auth_ok, auth_invalid, or the socket going away.
+     */
+    private val holdingProbe = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var probeWaitJob: Job? = null
+
+    private fun releaseProbe() {
+        if (holdingProbe.getAndSet(false)) HaSession.releaseProbe()
+    }
+
+    /** A REST request is asking Home Assistant about the token right now: connect once it has an answer. */
+    private fun connectWhenTokenChecked() {
+        if (probeWaitJob?.isActive == true) return
+        probeWaitJob = scope.launch {
+            while (isActive) {
+                delay(1_000L)
+                if (isExplicitlyDisconnected || !HaSession.canSend()) return@launch
+                if (HaSession.isConfirmed(HaSession.currentToken()) || HaSession.tryAcquireProbe().also { if (it) HaSession.releaseProbe() }) {
+                    connectInternal()
+                    return@launch
+                }
+            }
+        }
+    }
 
     // Primary/backup host failover (independent of the ViewModel's own REST-level failover)
     @Volatile private var primaryRawUrl: String = ""
@@ -146,7 +173,12 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
     private var reconnectJob: Job? = null
     private var sessionJob: Job? = null
     private var reconcileJob: Job? = null
-    private var currentBackoffMs = MIN_BACKOFF_MS
+    /**
+     * Waits between reconnects: 2 s, 5 s, 15 s, 30 s, then every 60 s (2026-12-06). This was 1 s
+     * doubling to a 10 s cap, which kept a restarting Home Assistant busy with a new socket every
+     * few seconds for as long as it took to come back.
+     */
+    private val backoff = HaBackoff()
     private var networkCallbackRegistered = false
 
     // Bumped every time a socket is created or torn down. Each socket's callbacks capture the value
@@ -179,8 +211,29 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
 
     init {
         HomeNetwork.init(appContext)
+        HaSession.init(appContext)
         registerNetworkCallback()
         startStatePublisher()
+        // One refusal anywhere (REST, the service's alarm watch, this socket) closes this socket
+        // too, and nothing reconnects until a new sign-in.
+        scope.launch {
+            HaSession.refusal.collect { refusal ->
+                if (refusal != null && !isExplicitlyDisconnected) {
+                    disconnect()
+                    _connectionState.value = HaConnectionState.Error(
+                        "Home Assistant refused this device's token. Sign in again.",
+                        canRetry = false
+                    )
+                }
+            }
+        }
+    }
+
+    /** Nothing is sent without a token Home Assistant has not refused (see HaSession). */
+    private fun mayConnect(): Boolean {
+        if (HaSession.canSend()) return true
+        Log.w(TAG, if (HaSession.isRefused()) "Not connecting: Home Assistant refused this device's token" else "Not connecting: not signed in")
+        return false
     }
 
     /**
@@ -273,19 +326,16 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
     /**
      * Connect or update connection credentials
      */
-    fun connect(rawUrl: String, token: String) {
-        if (rawUrl.isBlank() || token.isBlank()) {
-            Log.w(TAG, "Cannot connect: URL or token is blank")
-            return
-        }
+    @Suppress("UNUSED_PARAMETER")
+    fun connect(rawUrl: String, token: String = "") {
+        // The token always comes from HaSession; the parameter is kept for the callers' sake.
+        if (rawUrl.isBlank() || !mayConnect()) return
 
         currentRawUrl = rawUrl
-        currentToken = token.trim()
+        currentToken = HaSession.currentToken()
         currentWsUrl = toWebSocketUrl(rawUrl)
         isExplicitlyDisconnected = false
-        // New credentials deserve a fresh attempt even after a rejection.
-        authRejected = false
-        currentBackoffMs = MIN_BACKOFF_MS
+        backoff.reset()
         reconnectJob?.cancel()
 
         Log.i(TAG, "Connecting to Home Assistant WebSocket: $currentWsUrl")
@@ -298,18 +348,19 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
      * automatically swap to the other host instead of retrying a possibly-dead one forever.
      * Pass a blank/identical [backupUrl] to behave exactly like [connect].
      */
-    fun connectWithFailover(primaryUrl: String, backupUrl: String, token: String, preferBackup: Boolean = false) {
-        if (primaryUrl.isBlank() || token.isBlank()) {
-            Log.w(TAG, "Cannot connect: URL or token is blank")
-            return
-        }
+    @Suppress("UNUSED_PARAMETER")
+    fun connectWithFailover(primaryUrl: String, backupUrl: String, token: String = "", preferBackup: Boolean = false) {
+        // The token always comes from HaSession: a refused one is never sent again, and a new
+        // sign-in reaches the socket without every caller having to pass it along.
+        if (primaryUrl.isBlank() || !mayConnect()) return
+        val sessionToken = HaSession.currentToken()
 
         // The service, the ViewModel and the Android Auto helper all ask for a connection at startup;
         // don't tear down a connection that is already up (or coming up) with identical settings.
         val effectiveBackup = backupUrl.takeIf { it.isNotBlank() && it != primaryUrl } ?: ""
         val state = _connectionState.value
         val alreadyRunning = !isExplicitlyDisconnected && activeWebSocket != null &&
-            primaryRawUrl == primaryUrl && backupRawUrl == effectiveBackup && currentToken == token.trim() &&
+            primaryRawUrl == primaryUrl && backupRawUrl == effectiveBackup && currentToken == sessionToken &&
             (state is HaConnectionState.Connected || state is HaConnectionState.Authenticating || state is HaConnectionState.Connecting)
         if (alreadyRunning) {
             Log.d(TAG, "Already connected/connecting with identical settings; skipping redundant connect")
@@ -323,13 +374,11 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
         _usingBackupUrl.value = usingBackup
 
         val startRawUrl = if (usingBackup) backupRawUrl else primaryRawUrl
-        currentToken = token.trim()
+        currentToken = sessionToken
         currentRawUrl = startRawUrl
         currentWsUrl = toWebSocketUrl(startRawUrl)
         isExplicitlyDisconnected = false
-        // New credentials deserve a fresh attempt even after a rejection.
-        authRejected = false
-        currentBackoffMs = MIN_BACKOFF_MS
+        backoff.reset()
         reconnectJob?.cancel()
 
         Log.i(TAG, "Connecting to Home Assistant WebSocket (${if (usingBackup) "backup" else "primary"}): $currentWsUrl")
@@ -342,6 +391,8 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
     fun disconnect() {
         isExplicitlyDisconnected = true
         connectionGeneration.incrementAndGet()
+        probeWaitJob?.cancel()
+        releaseProbe()
         heartbeatJob?.cancel()
         reconcileJob?.cancel()
         sessionJob?.cancel()
@@ -355,7 +406,19 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
 
     private fun connectInternal() {
         if (isExplicitlyDisconnected) return
-        if (currentWsUrl.isEmpty() || currentToken.isEmpty()) return
+        // Checked on every attempt, reconnects included: a refusal elsewhere, or a sign-out, since
+        // the last one means this attempt is never made.
+        if (!mayConnect()) return
+        currentToken = HaSession.currentToken()
+        if (currentWsUrl.isEmpty()) return
+        releaseProbe()
+        if (!HaSession.isConfirmed(currentToken)) {
+            if (!HaSession.tryAcquireProbe()) {
+                connectWhenTokenChecked()
+                return
+            }
+            holdingProbe.set(true)
+        }
 
         // Every attempt, the first and each reconnect, checks the network it is about to use. A
         // phone that was home and has just left must not retry the home address on the new one.
@@ -416,6 +479,7 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (myGen != connectionGeneration.get()) return
+                releaseProbe()
                 Log.w(TAG, "WebSocket closed (code $code): $reason")
                 // authRejected: retrying a token HA has already refused just hammers the
                 // auth endpoint. Keep the Error state so the UI keeps saying why.
@@ -427,7 +491,19 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (myGen != connectionGeneration.get()) return
+                releaseProbe()
                 Log.e(TAG, "WebSocket failure: ${t.localizedMessage}", t)
+                // Home Assistant answered the upgrade with 401 or 403 (a banned address gets 403
+                // for everything). That is not a network error to retry.
+                val code = response?.code
+                if (code == 401 || code == 403) {
+                    HaSession.reportRefused(code, "GET ${webSocket.request().url.encodedPath}", "websocket", lastTokenSent)
+                    _connectionState.value = HaConnectionState.Error(
+                        "Home Assistant refused the connection ($code). Sign in again.",
+                        canRetry = false
+                    )
+                    return
+                }
                 if (!isExplicitlyDisconnected && !authRejected) {
                     _connectionState.value = HaConnectionState.Error("Network error: ${t.localizedMessage}")
                     scheduleReconnect("Socket failure: ${t.localizedMessage}")
@@ -450,9 +526,16 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
                     Log.i(TAG, "Received auth_required (HA version $haVersion). Sending auth token...")
                     _connectionState.value = HaConnectionState.Authenticating
                     
+                    val token = HaSession.currentToken()
+                    if (token.isEmpty() || HaSession.isRefused()) {
+                        // Signed out or refused since this socket opened: send nothing.
+                        webSocket.close(1000, "Not signed in")
+                        return
+                    }
+                    lastTokenSent = token
                     val authMsg = JSONObject().apply {
                         put("type", "auth")
-                        put("access_token", currentToken)
+                        put("access_token", token)
                     }
                     webSocket.send(authMsg.toString())
                 }
@@ -461,7 +544,9 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
                     val haVersion = json.optString("ha_version", null)
                     Log.i(TAG, "Authentication SUCCESS! Connected to Home Assistant $haVersion")
                     _connectionState.value = HaConnectionState.Connected(haVersion)
-                    currentBackoffMs = MIN_BACKOFF_MS // Reset backoff on success
+                    backoff.reset() // Reset backoff on success
+                    HaSession.confirm(lastTokenSent)
+                    releaseProbe()
                     consecutiveHostFailures = 0 // Current host is healthy again
 
                     sessionJob?.cancel()
@@ -485,7 +570,10 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
                 "auth_invalid" -> {
                     val message = json.optString("message", "Invalid access token")
                     Log.e(TAG, "Authentication FAILED: $message")
-                    authRejected = true
+                    // Stops everything (REST, the service, Android Auto), drops the token and logs
+                    // the refusal. This socket is closed below and never reopened with it.
+                    HaSession.reportRefused(401, "/api/websocket (auth)", "websocket", lastTokenSent)
+                    releaseProbe()
                     _connectionState.value = HaConnectionState.Error(
                         "Home Assistant rejected the access token. Update it in Settings.",
                         canRetry = false
@@ -795,15 +883,12 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
             Log.w(TAG, "Repeated failures on previous host; failing over to ${if (usingBackup) "backup" else "primary"} URL: $currentWsUrl")
         }
 
+        val wait = backoff.next()
         reconnectJob = scope.launch {
             val jitter = Random.nextLong(0, 1000)
-            val delayDuration = currentBackoffMs + jitter
+            val delayDuration = wait + jitter
             Log.i(TAG, "Scheduling reconnect in ${delayDuration}ms due to: $reason")
-            
             delay(delayDuration)
-            
-            // Double backoff up to max
-            currentBackoffMs = (currentBackoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
             connectInternal()
         }
     }
@@ -812,11 +897,14 @@ class HomeAssistantWebSocketManager private constructor(private val appContext: 
      * Trigger immediate reconnection (e.g. from network callback or UI manual retry)
      */
     fun triggerImmediateReconnect() {
-        if (isExplicitlyDisconnected) return
+        if (isExplicitlyDisconnected || !HaSession.canSend()) return
         // Network callbacks can fire several times in a burst; don't restart an attempt that just began.
         if (System.currentTimeMillis() - lastConnectStartMs < 1_500L) return
+        // A network change is a real reason to try now, but a Home Assistant that is down (still
+        // backing off past the first steps) is not hammered by each callback: wait it out.
+        if (backoff.failureCount >= 2 && reconnectJob?.isActive == true) return
         Log.i(TAG, "Triggering immediate reconnection...")
-        currentBackoffMs = MIN_BACKOFF_MS
+        backoff.reset()
         consecutiveHostFailures = 0
         reconnectJob?.cancel()
         connectInternal()
