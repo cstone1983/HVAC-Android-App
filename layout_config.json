@@ -46,8 +46,6 @@
     "diagSolarProductionDailyEntityId": "sensor.exterior_imeter_2pn_solar_production_daily",
     "diagPanelUsageEntityId": "sensor.basement_ct_panel_panel_usage",
     "diagDailyPanelUsageEntityId": "sensor.basement_ct_panel_daily_panel_usage",
-    "solcastForecastTodayEntityId": "sensor.solcast_solar_enhanced_forecast_today",
-    "solcastForecastNowEntityId": "sensor.solcast_solar_enhanced_forecast_now",
     "gridUsageL1EntityId": "sensor.daily_grid_usage_l1",
     "gridUsageL2EntityId": "sensor.daily_grid_usage_l2",
     "gridExportL1EntityId": "sensor.daily_grid_export_l1",

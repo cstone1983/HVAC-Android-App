@@ -130,8 +130,6 @@ data class SolarSensorConfig(
     val diagSolarProductionDailyEntityId: String? = "sensor.exterior_imeter_2pn_solar_production_daily",
     val diagPanelUsageEntityId: String? = "sensor.basement_ct_panel_panel_usage",
     val diagDailyPanelUsageEntityId: String? = "sensor.basement_ct_panel_daily_panel_usage",
-    val solcastForecastTodayEntityId: String? = "sensor.solcast_solar_enhanced_forecast_today",
-    val solcastForecastNowEntityId: String? = "sensor.solcast_solar_enhanced_forecast_now",
     val gridUsageL1EntityId: String? = "sensor.daily_grid_usage_l1",
     val gridUsageL2EntityId: String? = "sensor.daily_grid_usage_l2",
     val gridExportL1EntityId: String? = "sensor.daily_grid_export_l1",

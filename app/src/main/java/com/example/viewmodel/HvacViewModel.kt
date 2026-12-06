@@ -1855,8 +1855,6 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
                     val diagDailyState = statesMap[solarCfg.diagSolarProductionDailyEntityId ?: "sensor.exterior_imeter_2pn_solar_production_daily"]
                     val diagUsageState = statesMap[solarCfg.diagPanelUsageEntityId ?: "sensor.basement_ct_panel_panel_usage"]
                     val diagDailyUsageState = statesMap[solarCfg.diagDailyPanelUsageEntityId ?: "sensor.basement_ct_panel_daily_panel_usage"]
-                    val forecastTodayState = statesMap[solarCfg.solcastForecastTodayEntityId ?: "sensor.solcast_solar_enhanced_forecast_today"]
-                    val forecastNowState = statesMap[solarCfg.solcastForecastNowEntityId ?: "sensor.solcast_solar_enhanced_forecast_now"]
                     val gridUsageL1State = statesMap[solarCfg.gridUsageL1EntityId ?: "sensor.daily_grid_usage_l1"]
                     val gridUsageL2State = statesMap[solarCfg.gridUsageL2EntityId ?: "sensor.daily_grid_usage_l2"]
                     val solarGenL1State = statesMap[solarCfg.solarGenL1EntityId ?: "sensor.daily_solar_generation_l1"]
@@ -1880,8 +1878,6 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
                     val diagDailyVal = diagDailyState?.state?.cleanFloatOrNull()
                     val diagUsageVal = diagUsageState?.state?.cleanFloatOrNull()
                     val diagDailyUsageVal = diagDailyUsageState?.state?.cleanFloatOrNull()
-                    val forecastTodayVal = forecastTodayState?.state?.cleanFloatOrNull()
-                    val forecastNowVal = forecastNowState?.state?.cleanFloatOrNull()
                     val gridUsageL1Val = gridUsageL1State?.state?.cleanFloatOrNull() ?: 0f
                     val gridUsageL2Val = gridUsageL2State?.state?.cleanFloatOrNull() ?: 0f
                     val solarGenL1Val = solarGenL1State?.state?.cleanFloatOrNull() ?: 0f
@@ -1895,8 +1891,6 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
                     val diagDailyUnit = diagDailyState?.attributes?.get("unit_of_measurement")?.toString() ?: "kWh"
                     val diagUsageUnit = diagUsageState?.attributes?.get("unit_of_measurement")?.toString() ?: "kWh"
                     val diagDailyUsageUnit = diagDailyUsageState?.attributes?.get("unit_of_measurement")?.toString() ?: "kWh"
-                    val forecastTodayUnit = forecastTodayState?.attributes?.get("unit_of_measurement")?.toString() ?: "kWh"
-                    val forecastNowUnit = forecastNowState?.attributes?.get("unit_of_measurement")?.toString() ?: "kW"
                     val dailyGridUsageUnit = gridUsageL1State?.attributes?.get("unit_of_measurement")?.toString() ?: "kWh"
                     val dailySolarGenerationUnit = solarGenL1State?.attributes?.get("unit_of_measurement")?.toString() ?: "kWh"
                     val cmpBankBalanceUnit = cmpBankBalanceState?.attributes?.get("unit_of_measurement")?.toString() ?: "kWh"
@@ -1931,10 +1925,6 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
                         diagDailyPanelUsage = diagDailyUsageVal,
                         diagPanelUsageUnit = diagUsageUnit,
                         diagDailyPanelUsageUnit = diagDailyUsageUnit,
-                        solcastForecastToday = forecastTodayVal,
-                        solcastForecastTodayUnit = forecastTodayUnit,
-                        solcastForecastNow = forecastNowVal,
-                        solcastForecastNowUnit = forecastNowUnit,
                         dailyGridUsage = dailyGridUsageVal,
                         dailyGridUsageUnit = dailyGridUsageUnit,
                         dailySolarGeneration = dailySolarGenVal,
