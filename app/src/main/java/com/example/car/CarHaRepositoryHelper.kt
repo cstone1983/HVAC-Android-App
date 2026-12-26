@@ -514,7 +514,17 @@ class CarHaRepositoryHelper private constructor(private val appContext: Context)
         val s = states.value
 
         val scheduleState = s["input_select.house_schedule_state"]?.state?.replaceFirstChar { it.uppercase() } ?: "Day"
-        val hvacMode = s["input_select.global_hvac_mode"]?.state?.uppercase(Locale.US) ?: "HEAT"
+        val layout = com.example.viewmodel.HvacViewModel.getInstance()?.getActiveLayoutConfig()
+        val autopilot = if (layout != null) layout.autopilot else com.example.model.AutopilotConfig()
+        val hvacMode = if (com.example.model.autopilotSwitch(autopilot, s) == true) {
+            // With Autopilot in charge: "AUTOPILOT, HEATING".
+            listOfNotNull(
+                autopilot?.label?.takeIf { it.isNotBlank() } ?: "Autopilot",
+                com.example.model.houseModeDoing(s["input_select.global_hvac_mode"]?.state)
+            ).joinToString(", ").uppercase(Locale.US)
+        } else {
+            s["input_select.global_hvac_mode"]?.state?.uppercase(Locale.US) ?: "HEAT"
+        }
 
         val outdoorTemp = s["sensor.outdoor_temperature"]?.state?.toDoubleOrNull()
             ?: s["sensor.outside_temperature"]?.state?.toDoubleOrNull()

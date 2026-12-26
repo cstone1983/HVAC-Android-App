@@ -330,6 +330,8 @@ data class HvacLayoutConfig(
     val homeStatus: HomeStatusConfig? = HomeStatusConfig(),
     /** The Heat pump settings page. Null hides its gear. See [HvacSettingsConfig]. */
     val hvacSettings: HvacSettingsConfig? = null,
+    /** Autopilot in the house mode picker. Null hides it. See [AutopilotConfig]. */
+    val autopilot: AutopilotConfig? = AutopilotConfig(),
     val dynamicSections: List<DynamicSectionConfig>? = emptyList(),
     val showWeatherCard: Boolean? = true,
     // Decimals on room sensor readings: 1 shows "68.4°", 0 goes back to "68°". Heads stay whole.
@@ -1295,6 +1297,8 @@ data class GlobalSettings(
     val waterHeaterMode: String = "eco", // eco, heat_pump, high_demand
     val globalHvacMode: String = "heat", // heat, cool, off
     val lastNonOffHvacMode: String = "heat",
+    /** Autopilot's switch. Null when Home Assistant has none, and then nothing about it shows. */
+    val autopilotOn: Boolean? = null,
     val waterHeaterFullness: Double? = null // e.g. 0.0 - 100.0 (sensor.heat_pump_water_heater_available_hot_water)
 )
 

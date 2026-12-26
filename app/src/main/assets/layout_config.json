@@ -1,5 +1,5 @@
 {
-  "version": "6.35.0",
+  "version": "6.36.0",
   "appTitle": "Home Control",
   "roomTempDecimals": 1,
   "roomTempChangeSeconds": 20,
@@ -389,6 +389,13 @@
   ],
   "idleReturnSeconds": 20,
   "popupTimeoutSeconds": 20,
+  "autopilot": {
+    "controlEntityId": "input_boolean.autopilot_control",
+    "reasonEntityId": "input_text.autopilot_says",
+    "label": "Autopilot",
+    "color": "#14B8A6",
+    "startCheckSeconds": 10
+  },
   "hvacSettings": {
     "title": "HEAT PUMP SETTINGS",
     "stayOnHeading": "STAYS ON UNTIL YOU TURN IT OFF",

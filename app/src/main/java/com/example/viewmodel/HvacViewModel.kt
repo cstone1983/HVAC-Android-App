@@ -936,6 +936,20 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
     private val _pendingHvacMode = MutableStateFlow<String?>(null)
     val pendingHvacMode: StateFlow<String?> = _pendingHvacMode.asStateFlow()
 
+    /** Autopilot was just picked and its switch is being watched to see whether it stays on. */
+    private val _autopilotStarting = MutableStateFlow(false)
+    val autopilotStarting: StateFlow<Boolean> = _autopilotStarting.asStateFlow()
+
+    /** Why the last Autopilot pick didn't take, until it is dismissed. */
+    private val _autopilotNotice = MutableStateFlow<String?>(null)
+    val autopilotNotice: StateFlow<String?> = _autopilotNotice.asStateFlow()
+
+    /** Counts mode picks, so a newer pick ends the watch on an older Autopilot one. */
+    private var houseModePick = 0
+
+    /** Keeps the calls of one pick together, and picks in the order they were made. */
+    private val houseModeCalls = kotlinx.coroutines.sync.Mutex()
+
     private fun updateDebounceStatus() {
         _isDebouncing.value = pendingTemperatureJobs.isNotEmpty() || pendingPresetJobs.isNotEmpty()
     }
@@ -1652,6 +1666,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
                 waterHeaterMode = waterHeaterMode,
                 globalHvacMode = globalHvacMode,
                 lastNonOffHvacMode = lastNonOffHvacMode,
+                autopilotOn = com.example.model.autopilotSwitch(activeConfig.autopilot, statesMap),
                 waterHeaterFullness = waterHeaterFullness
             )
 
@@ -2093,15 +2108,125 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
         if (current is HvacUiState.Success) {
             val updatedSettings = current.globalSettings.copy(
                 globalHvacMode = option,
-                lastNonOffHvacMode = lastNonOffHvacMode
+                lastNonOffHvacMode = lastNonOffHvacMode,
+                autopilotOn = current.globalSettings.autopilotOn?.let { false }
             )
             _uiState.value = current.copy(globalSettings = updatedSettings)
         }
 
-        callServiceWithOptimisticFeedback("input_select", "select_option", mapOf(
-            "entity_id" to "input_select.global_hvac_mode",
-            "option" to option
-        ), "House mode: ${option.lowercase()}")
+        val autopilot = getActiveLayoutConfig().autopilot
+        val autopilotOn = com.example.model.autopilotSwitch(autopilot, _entityStates.value)
+        if (autopilotOn == null) {
+            // No Autopilot in this house: the one call it always was.
+            callServiceWithOptimisticFeedback("input_select", "select_option", mapOf(
+                "entity_id" to "input_select.global_hvac_mode",
+                "option" to option
+            ), "House mode: ${option.lowercase()}")
+            return
+        }
+
+        // Read before the pick below clears it: a switch we have just sent "on" may still read off.
+        val mayBeOn = autopilotOn || _autopilotStarting.value
+        houseModePick++
+        _autopilotStarting.value = false
+        _autopilotNotice.value = null
+        _actionFeedback.value = "House mode: ${option.lowercase()}"
+        viewModelScope.launch {
+            try {
+                val result = houseModeCalls.withLock {
+                    com.example.model.pickHouseMode(option, autopilot?.controlEntityId, mayBeOn, ::performServiceCall)
+                }
+                when (result) {
+                    com.example.model.HouseModeResult.DONE ->
+                        if (!wsManager.connectionState.value.isConnected) fetchStates()
+                    com.example.model.HouseModeResult.NOT_ACCEPTED ->
+                        _actionFeedback.value = "Home Assistant didn't accept that. Try again."
+                    com.example.model.HouseModeResult.AUTOPILOT_STILL_ON -> {
+                        _actionFeedback.value = "Couldn't turn Autopilot off, so the house mode wasn't changed. Try again."
+                        // Put back what Home Assistant last said, in place of the mode shown above.
+                        processStatesMap(_entityStates.value)
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _actionFeedback.value = "Couldn't reach Home Assistant. Try again."
+            }
+        }
+    }
+
+    /**
+     * Autopilot, once confirmed: its switch on, and nothing else. The house mode is not written
+     * here; Autopilot sets it to Heat itself if it needs to. It looks every few seconds and
+     * switches itself back off when it can't run, so the switch is watched for
+     * [com.example.model.AutopilotConfig.startCheckSeconds] before the pick counts, and a notice
+     * says why if it didn't take. Nothing here is shown ahead of Home Assistant's own answer.
+     */
+    fun selectAutopilot() {
+        val config = getActiveLayoutConfig().autopilot
+        if (com.example.model.autopilotSwitch(config, _entityStates.value) == null) return
+        val entityId = config?.controlEntityId ?: return
+        val label = config.label?.takeIf { it.isNotBlank() } ?: "Autopilot"
+
+        val pick = ++houseModePick
+        _autopilotStarting.value = true
+        _autopilotNotice.value = null
+        _actionFeedback.value = "Starting $label"
+        viewModelScope.launch {
+            try {
+                val landed = houseModeCalls.withLock {
+                    // Heat, Cool, Dry or Off was picked while this waited its turn.
+                    if (pick != houseModePick) return@launch
+                    performServiceCall("input_boolean", "turn_on", mapOf("entity_id" to entityId))
+                }
+                if (pick != houseModePick) return@launch
+                if (!landed) {
+                    _actionFeedback.value = "Home Assistant didn't accept that. Try again."
+                    return@launch
+                }
+
+                val windowMs = (config.startCheckSeconds ?: 10).coerceIn(1, 60) * 1000L
+                val check = com.example.model.AutopilotStartCheck(windowMs)
+                val sentAt = android.os.SystemClock.elapsedRealtime()
+                var verdict = com.example.model.AutopilotStartCheck.Verdict.WAITING
+                while (verdict == com.example.model.AutopilotStartCheck.Verdict.WAITING) {
+                    delay(250L)
+                    if (pick != houseModePick) return@launch
+                    val elapsed = android.os.SystemClock.elapsedRealtime() - sentAt
+                    // Without the socket the states can be older than the pick: read them first.
+                    if (elapsed >= windowMs && !wsManager.connectionState.value.isConnected &&
+                        fetchStates(userAsked = true) != com.example.api.PollResult.OK
+                    ) {
+                        _actionFeedback.value = "Couldn't check whether $label started. Try again."
+                        return@launch
+                    }
+                    if (pick != houseModePick) return@launch
+                    verdict = check.judge(com.example.model.autopilotSwitch(config, _entityStates.value), elapsed)
+                }
+
+                if (verdict == com.example.model.AutopilotStartCheck.Verdict.TAKEN) {
+                    _actionFeedback.value = "$label is on"
+                } else {
+                    // The reason is written separately from the switch; give it a moment to arrive.
+                    delay(1_500L)
+                    if (pick != houseModePick) return@launch
+                    val mode = _entityStates.value["input_select.global_hvac_mode"]?.state?.lowercase()
+                    _autopilotNotice.value = com.example.model.autopilotReason(config, _entityStates.value)
+                        ?: ("It switched itself back off and gave no reason." +
+                            if (mode != null && !com.example.model.isNotReporting(mode)) " The house mode is ${mode.replaceFirstChar { it.uppercase() }}." else "")
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (pick == houseModePick) _actionFeedback.value = "Couldn't reach Home Assistant. Try again."
+            } finally {
+                if (pick == houseModePick) _autopilotStarting.value = false
+            }
+        }
+    }
+
+    fun dismissAutopilotNotice() {
+        _autopilotNotice.value = null
     }
 
     fun toggleInputBoolean(entityId: String, currentOn: Boolean, name: String) {

@@ -675,6 +675,23 @@ fun HvacDashboard(
                             }
                         }
 
+                        val autopilotNotice by viewModel.autopilotNotice.collectAsStateWithLifecycle()
+                        // Never over the alarm keypad.
+                        val keypadUp by viewModel.showAlarmKeypad.collectAsStateWithLifecycle()
+                        autopilotNotice?.takeIf { !keypadUp }?.let { reason ->
+                            val label = viewModel.getActiveLayoutConfig().autopilot?.label?.takeIf { it.isNotBlank() } ?: "Autopilot"
+                            // Closes by itself, so a wall panel nobody is standing at doesn't keep it.
+                            LaunchedEffect(reason) {
+                                kotlinx.coroutines.delay(60_000L)
+                                viewModel.dismissAutopilotNotice()
+                            }
+                            NoticeDialog(
+                                title = "$label isn't available right now",
+                                message = reason,
+                                onDismiss = { viewModel.dismissAutopilotNotice() }
+                            )
+                        }
+
                         HvacDashboardContent(
                             state = state,
                             viewModel = viewModel,
@@ -2243,17 +2260,73 @@ internal fun HouseModeGroup(
     titleFontSize: androidx.compose.ui.unit.TextUnit,
     modifier: Modifier = Modifier
 ) {
+    val starting by viewModel.autopilotStarting.collectAsStateWithLifecycle()
+    HouseModeButtons(
+        houseMode = state.globalSettings.globalHvacMode,
+        autopilot = viewModel.getActiveLayoutConfig().autopilot,
+        autopilotOn = state.globalSettings.autopilotOn,
+        autopilotStarting = starting,
+        titleFontSize = titleFontSize,
+        onMode = { viewModel.requestGlobalHvacMode(it) },
+        onAutopilot = { viewModel.selectAutopilot() },
+        modifier = modifier
+    )
+}
+
+/**
+ * The house mode picker itself. [autopilotOn] null means Home Assistant has no Autopilot switch:
+ * no fifth button, no line beside the title, everything as it was.
+ */
+@Composable
+internal fun HouseModeButtons(
+    houseMode: String,
+    autopilot: com.example.model.AutopilotConfig?,
+    autopilotOn: Boolean?,
+    autopilotStarting: Boolean,
+    titleFontSize: androidx.compose.ui.unit.TextUnit,
+    onMode: (String) -> Unit,
+    onAutopilot: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val theme = LocalHvacTheme.current
+    val autopilotLabel = autopilot?.label?.takeIf { it.isNotBlank() } ?: "Autopilot"
+    val autopilotColor = parseHexColor(autopilot?.color, Color(0xFF14B8A6))
+    val onAuto = autopilotOn == true
+    val modeName = houseMode.lowercase().replaceFirstChar { it.uppercase() }
     Column(modifier = modifier) {
-        Text(
-            "HOUSE MODE",
-            fontSize = titleFontSize,
-            fontWeight = FontWeight.Black,
-            color = Color.White.copy(alpha = 0.5f),
-            letterSpacing = 1.3.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "HOUSE MODE",
+                fontSize = titleFontSize,
+                fontWeight = FontWeight.Black,
+                color = Color.White.copy(alpha = 0.5f),
+                letterSpacing = 1.3.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            // Who is in charge, and whether the house is heating or cooling.
+            val status = when {
+                autopilotOn == null -> null
+                autopilotStarting -> "$autopilotLabel starting"
+                onAuto -> listOfNotNull(autopilotLabel, com.example.model.houseModeDoing(houseMode)).joinToString(" · ")
+                else -> null
+            }
+            if (status != null) {
+                Spacer(modifier = Modifier.width(9.dp))
+                Box(modifier = Modifier.size(6.dp).background(autopilotColor, CircleShape))
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    status.uppercase(),
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Black,
+                    color = autopilotColor,
+                    letterSpacing = 1.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("autopilot_status")
+                )
+            }
+        }
         Spacer(modifier = Modifier.height(7.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2264,7 +2337,7 @@ internal fun HouseModeGroup(
                 Triple("cool", Icons.Default.AcUnit, theme.coolColor),
                 Triple("dry", Icons.Default.Air, theme.dryColor)
             ).forEach { (label, icon, color) ->
-                val isSelected = state.globalSettings.globalHvacMode.lowercase() == label.lowercase()
+                val isSelected = !onAuto && houseMode.lowercase() == label.lowercase()
                 SegmentedControlButton(
                     label = label,
                     icon = icon,
@@ -2272,14 +2345,40 @@ internal fun HouseModeGroup(
                     isSelected = isSelected,
                     contentDescription = "Set global mode to $label",
                     testTagId = "main_hvac_mode_btn_${label.lowercase()}",
-                    onClick = { viewModel.requestGlobalHvacMode(label) }
+                    onClick = { onMode(label) }
                 )
+            }
+            if (autopilotOn != null) {
+                var confirmAutopilot by remember { mutableStateOf(false) }
+                SegmentedControlButton(
+                    label = autopilotLabel,
+                    icon = Icons.Default.AutoMode,
+                    color = autopilotColor,
+                    isSelected = onAuto,
+                    contentDescription = "Let $autopilotLabel run the house",
+                    testTagId = "main_hvac_mode_btn_autopilot",
+                    // Nine letters where the others have four.
+                    weight = 1.5f,
+                    onClick = { if (!onAuto && !autopilotStarting) confirmAutopilot = true }
+                )
+                if (confirmAutopilot) {
+                    ConfirmDialog(
+                        title = "Turn on $autopilotLabel?",
+                        message = "$autopilotLabel adjusts the temperatures for you. " +
+                            (if (houseMode.lowercase() == "heat") "" else "It may switch the house from $modeName to Heat. ") +
+                            "Pick Heat, Cool, Dry or Off to take over again.",
+                        confirmLabel = "Turn on",
+                        destructive = false,
+                        onConfirm = onAutopilot,
+                        onDismiss = { confirmAutopilot = false }
+                    )
+                }
             }
             // Whole-house Off is set apart from the running modes so it is never the
             // button you hit while aiming for Cool.
             Spacer(modifier = Modifier.width(9.dp))
             var confirmOff by remember { mutableStateOf(false) }
-            val alreadyOff = state.globalSettings.globalHvacMode.lowercase() == "off"
+            val alreadyOff = !onAuto && houseMode.lowercase() == "off"
             SegmentedControlButton(
                 label = "off",
                 icon = Icons.Default.PowerSettingsNew,
@@ -2293,9 +2392,10 @@ internal fun HouseModeGroup(
             if (confirmOff) {
                 ConfirmDialog(
                     title = "Turn the whole house off?",
-                    message = "Every heat pump stops until Heat, Cool or Dry is chosen again.",
+                    message = (if (onAuto) "$autopilotLabel turns off too. " else "") +
+                        "Every heat pump stops until Heat, Cool or Dry is chosen again.",
                     confirmLabel = "Turn off",
-                    onConfirm = { viewModel.requestGlobalHvacMode("off") },
+                    onConfirm = { onMode("off") },
                     onDismiss = { confirmOff = false }
                 )
             }

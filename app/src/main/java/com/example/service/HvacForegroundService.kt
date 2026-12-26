@@ -291,6 +291,17 @@ class HvacForegroundService : Service() {
         val houseMode = (uiState?.globalSettings?.globalHvacMode
             ?: prefs.getString("last_known_hvac_mode", null))?.lowercase(Locale.US)
 
+        // Autopilot in charge, and whether the house is heating or cooling. Null when it is
+        // off, and in a house without it.
+        val autopilotOn = uiState?.globalSettings?.autopilotOn == true
+        val autopilotLine = if (!autopilotOn) null else {
+            val label = config?.autopilot?.label?.takeIf { it.isNotBlank() } ?: "Autopilot"
+            listOfNotNull(
+                label,
+                com.example.model.houseModeDoing(houseMode)?.lowercase(Locale.US)
+            ).joinToString(": ")
+        }
+
         val alarm = viewModel?.alarmState?.value
         val alarmLabel = when (alarm?.phase) {
             com.example.model.AlarmPhase.DISARMED -> "Disarmed"
@@ -326,11 +337,13 @@ class HvacForegroundService : Service() {
         }
         val title = "$inside inside · ${deg(outdoor)} outside"
         val text = listOfNotNull(
+            autopilotLine,
             peopleHome?.let { "$it home" },
             made?.let { "solar $it kWh today" },
             hotWater?.let { "hot water ${it.toInt()}%" }
         ).joinToString(" · ").ifBlank { "Connecting to Home Assistant" }
         val summary = listOfNotNull(
+            autopilotLine,
             if (made != null || used != null) "Made ${made ?: "--"} · used ${used ?: "--"} kWh" else null,
             hotWater?.let { "hot water ${it.toInt()}%" },
             peopleHome?.let { "$it home" }
@@ -390,13 +403,14 @@ class HvacForegroundService : Service() {
         big.setOnClickPendingIntent(com.example.R.id.n_btn_heat, modeButton("heat", ACTION_HEAT, 101))
         big.setOnClickPendingIntent(com.example.R.id.n_btn_cool, modeButton("cool", ACTION_COOL, 102))
         big.setOnClickPendingIntent(com.example.R.id.n_btn_off, modeIntent(ACTION_OFF, 103))
-        // The current house mode is lit, so the buttons double as the readout.
+        // The current house mode is lit, so the buttons double as the readout. With Autopilot in
+        // charge none is: the line above says so, and any of the three takes over from it.
         big.setInt(com.example.R.id.n_btn_heat, "setBackgroundResource",
-            if (houseMode == "heat") com.example.R.drawable.nc_btn_heat else com.example.R.drawable.nc_btn)
+            if (houseMode == "heat" && !autopilotOn) com.example.R.drawable.nc_btn_heat else com.example.R.drawable.nc_btn)
         big.setInt(com.example.R.id.n_btn_cool, "setBackgroundResource",
-            if (houseMode == "cool") com.example.R.drawable.nc_btn_cool else com.example.R.drawable.nc_btn)
+            if (houseMode == "cool" && !autopilotOn) com.example.R.drawable.nc_btn_cool else com.example.R.drawable.nc_btn)
         big.setInt(com.example.R.id.n_btn_off, "setBackgroundResource",
-            if (houseMode == "off") com.example.R.drawable.nc_btn_off else com.example.R.drawable.nc_btn)
+            if (houseMode == "off" && !autopilotOn) com.example.R.drawable.nc_btn_off else com.example.R.drawable.nc_btn)
 
         val pendingOpenApp = openAppIntent(0)
 
@@ -742,6 +756,8 @@ class HvacForegroundService : Service() {
      * the tap goes through the same call the panel's own buttons use, with the same feedback. If
      * not, straight over the WebSocket, then REST, with the credentials resolved the same way as
      * the connection's.
+     *
+     * Either way Autopilot's switch goes off first (see [com.example.model.pickHouseMode]).
      */
     private fun triggerHvacMode(mode: String) {
         val viewModel = HvacViewModel.getInstance()
@@ -758,19 +774,30 @@ class HvacForegroundService : Service() {
                     return@launch
                 }
                 val wsManager = HomeAssistantWebSocketManager.getInstance(applicationContext)
-                val success = wsManager.callService(
-                    domain = "input_select",
-                    service = "select_option",
-                    serviceData = mapOf("option" to mode),
-                    target = mapOf("entity_id" to "input_select.global_hvac_mode")
-                )
-                if (!success) {
-                    HomeAssistantClient.initialize(url)
-                    HomeAssistantClient.service.callService(
-                        "input_select",
-                        "select_option",
-                        mapOf("entity_id" to "input_select.global_hvac_mode", "option" to mode)
-                    )
+                // The layout is the view model's, so this is the built-in name. No states yet
+                // means nobody knows whether the switch exists: turning it off then is harmless.
+                val autopilot = com.example.model.AutopilotConfig()
+                val known = wsManager.states.value
+                val autopilotOn = com.example.model.autopilotSwitch(autopilot, known)
+                val result = com.example.model.pickHouseMode(
+                    mode = mode,
+                    autopilotEntityId = autopilot.controlEntityId.takeIf { known.isEmpty() || autopilotOn != null },
+                    autopilotOn = autopilotOn == true
+                ) { domain, service, payload ->
+                    val data = payload.filterKeys { it != "entity_id" }
+                    wsManager.callService(
+                        domain = domain,
+                        service = service,
+                        serviceData = data,
+                        target = mapOf("entity_id" to payload["entity_id"])
+                    ) || run {
+                        HomeAssistantClient.initialize(url)
+                        HomeAssistantClient.service.callService(domain, service, payload).isSuccessful
+                    }
+                }
+                if (result == com.example.model.HouseModeResult.AUTOPILOT_STILL_ON) {
+                    android.util.Log.w("HvacForegroundService", "Autopilot didn't turn off; mode tap ignored")
+                    return@launch
                 }
                 getSharedPreferences("hvac_settings", Context.MODE_PRIVATE)
                     .edit().putString("last_known_hvac_mode", mode).apply()

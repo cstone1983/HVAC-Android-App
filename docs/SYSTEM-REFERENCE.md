@@ -183,6 +183,16 @@ contract between the two systems.
 | `input_select.global_hvac_mode` | `heat`, `cool`, `dry`, `off` | what the whole house should do. `off` means *scheduling is paused*, not that nothing may run |
 | `input_select.house_schedule_state` | `Day`, `Night`, `Away` | which preset column to read. **Capitalised in HA, lowercased everywhere in code** |
 
+**Autopilot (86.0).** The mode picker shows a fifth choice, Autopilot, once Home Assistant has
+`input_boolean.autopilot_control`; without it (or while it is unavailable) the option is hidden and
+nothing changes. It is a switch beside the house mode, not a new `global_hvac_mode` value. Picking
+Autopilot asks, then turns the switch on and writes nothing else; Autopilot's own server may set the
+mode to `heat`. If the switch goes back off within 10 seconds the app says Autopilot isn't available,
+with the text of `input_text.autopilot_says`. A tap on Heat, Cool, Dry or Off (panel, phone or
+notification) always turns the switch off first and then sets the mode, even to the mode it already
+has. A mode change that comes from Home Assistant never touches the switch. Entity names, label and
+timing are the `autopilot` block of `layout_config.json`.
+
 **Per zone — 6 zones × 10 helpers = 60:**
 
 For each of `main_level`, `anthony`, `autumn`, `bedroom_1`, `bedroom_2`, `basement`:
@@ -1026,7 +1036,7 @@ answers a duplicate with a bare "Unknown error", so a taken name gets " (2)". Th
 next-step decision (`nextSignInMove`) and the error wording are in `api/HaSignIn.kt` and unit
 tested; `HaSignInClientTest` runs the whole exchange against a fake server. Device names per
 model, the lifespan, the field labels and replacement error wording are in `signIn` in
-`layout_config.json` (6.35.0).
+`layout_config.json` (6.36.0).
 
 ### 6.9 Deploy targets
 

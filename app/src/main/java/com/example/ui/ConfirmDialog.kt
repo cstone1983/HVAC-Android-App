@@ -80,3 +80,37 @@ fun ConfirmDialog(
         }
     }
 }
+
+/** Something to read and close, with nothing to decide. */
+@Composable
+fun NoticeDialog(title: String, message: String, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 440.dp)
+                .clip(themedShape(16.dp))
+                .background(Color(0xFF101A2B))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), themedShape(16.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(message, fontSize = 13.sp, color = Color.White.copy(alpha = 0.7f))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Text(
+                    "OK",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .clip(themedShape(10.dp))
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                )
+            }
+        }
+    }
+}
