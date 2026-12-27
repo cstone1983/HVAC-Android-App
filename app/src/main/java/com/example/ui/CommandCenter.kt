@@ -700,7 +700,8 @@ private fun ZoneGrid(
  * pulses while the head is actually running. Mode alone never glows.
  *
  * A zone Autopilot controls gets a green border and a star on its corner instead (2026-12-26). The
- * body keeps the mode's colour, and a zone on HOLD or override keeps its red border and no star.
+ * body keeps the mode's colour and an override keeps its shield. A zone on HOLD keeps its red border
+ * and no star.
  */
 @Composable
 internal fun CommandZoneCard(

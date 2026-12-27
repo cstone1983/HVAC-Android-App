@@ -90,16 +90,18 @@ class AutopilotTest {
     )
 
     @Test
-    fun `it controls every zone except one on override or on HOLD`() {
+    fun `it controls every zone with Auto on, on override too, but not one on HOLD`() {
         assertTrue(autopilotControls(zone(auto = true, override = false), true))
-        assertFalse(autopilotControls(zone(auto = true, override = true), true))
+        assertTrue(autopilotControls(zone(auto = true, override = true), true))
         assertFalse(autopilotControls(zone(auto = false, override = false), true))
+        assertFalse(autopilotControls(zone(auto = false, override = true), true))
     }
 
     @Test
     fun `no zone is marked while it is off or its switch is missing`() {
         assertFalse(autopilotControls(zone(auto = true, override = false), false))
         assertFalse(autopilotControls(zone(auto = true, override = false), null))
+        assertFalse(autopilotControls(zone(auto = true, override = true), false))
     }
 
     // --- what a pick sends -------------------------------------------------------------------

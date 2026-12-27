@@ -48,12 +48,13 @@ fun autopilotSwitch(config: AutopilotConfig?, states: Map<String, EntityState>):
 
 /**
  * Whether Autopilot controls this zone right now, for the green border and star on its card: every
- * zone while Autopilot is on, unless its manual override is on (Chris, 2026-12-26). A zone on HOLD
- * (its Auto switch off) doesn't count either: Autopilot leaves those rooms alone, so the card keeps
- * its red HOLD border instead of claiming otherwise.
+ * zone with its Auto on while Autopilot is on. A manual override doesn't change that: Autopilot turns
+ * one on itself to hold a heat pump off (Chris, 2026-12-27), and the shield still says it is there.
+ *
+ * A zone with Auto off (HOLD) doesn't count. Autopilot leaves those rooms alone.
  */
 fun autopilotControls(zone: ClimateZone, autopilotOn: Boolean?): Boolean =
-    autopilotOn == true && zone.autoOn && !zone.overrideOn
+    autopilotOn == true && zone.autoOn
 
 /** Autopilot's reason, or null when it gave none. */
 fun autopilotReason(config: AutopilotConfig?, states: Map<String, EntityState>): String? {

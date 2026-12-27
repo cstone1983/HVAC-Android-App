@@ -194,12 +194,13 @@ notification) always turns the switch off first and then sets the mode, even to 
 has. A mode change that comes from Home Assistant never touches the switch. Entity names, label and
 timing are the `autopilot` block of `layout_config.json`; `"autopilot": null` there removes the button.
 
-**Zones under Autopilot (88.0).** While the switch is on, each zone Autopilot controls has a green
-border with a star on its top left corner. That is every zone except one with its override on, or with
-its Auto switch off (HOLD), which Autopilot's server leaves alone too; those keep their red border and
-no star. The mode's colour stays on the card's body. With the switch off or missing the cards look as
-they always did. The rule is `autopilotControls` in `model/Autopilot.kt`, the colour `zoneColor` in the
-`autopilot` block.
+**Zones under Autopilot (88.0; override counts since 89.0).** While the switch is on, each zone
+Autopilot controls has a green border with a star on its top left corner. That is every zone with its
+Auto switch on, also while its override is on: Autopilot turns the override on itself to hold a heat
+pump off, and the card's shield still shows it. A zone with Auto off (HOLD) keeps its red border and no
+star, because Autopilot's server leaves it alone. The mode's colour stays on the card's body. With the
+switch off or missing the cards look as they always did. The rule is `autopilotControls` in
+`model/Autopilot.kt`, the colour `zoneColor` in the `autopilot` block.
 
 **Per zone — 6 zones × 10 helpers = 60:**
 

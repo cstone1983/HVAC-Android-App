@@ -10,6 +10,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -74,13 +75,22 @@ class ZoneAutopilotMarkTest {
     }
 
     @Test
-    fun `override, HOLD, Autopilot off and no switch all leave it unmarked`() {
-        show()
+    fun `an override keeps the mark and its own shield`() {
         zone = zone.copy(overrideOn = true)
+        show()
+        card().assert(marked)
+        compose.onNodeWithContentDescription("Override active", useUnmergedTree = true).assertIsDisplayed()
+
+        on = false
         compose.waitForIdle()
         card().assert(unmarked)
+        compose.onNodeWithContentDescription("Override active", useUnmergedTree = true).assertIsDisplayed()
+    }
 
-        zone = zone.copy(overrideOn = false, autoOn = false)
+    @Test
+    fun `HOLD, Autopilot off and no switch all leave it unmarked`() {
+        show()
+        zone = zone.copy(autoOn = false)
         compose.waitForIdle()
         card().assert(unmarked)
 
