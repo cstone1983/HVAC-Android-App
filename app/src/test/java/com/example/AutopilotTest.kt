@@ -4,8 +4,11 @@ import com.example.api.EntityState
 import com.example.model.AutopilotConfig
 import com.example.model.AutopilotStartCheck
 import com.example.model.AutopilotStartCheck.Verdict
+import com.example.model.ClimateZone
 import com.example.model.HouseModeResult
 import com.example.model.HvacLayoutConfig
+import com.example.model.Presets
+import com.example.model.autopilotControls
 import com.example.model.autopilotMissingNotice
 import com.example.model.autopilotReason
 import com.example.model.autopilotSwitch
@@ -13,7 +16,9 @@ import com.example.model.houseModeDoing
 import com.example.model.pickHouseMode
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Autopilot beside Heat, Cool, Dry and Off (2026-12-26): when it is offered, and what each pick sends. */
@@ -72,6 +77,29 @@ class AutopilotTest {
         assertEquals("Cooling", houseModeDoing("Cool"))
         assertNull(houseModeDoing("unavailable"))
         assertNull(houseModeDoing(null))
+    }
+
+    // --- which zones it controls ---------------------------------------------------------------
+
+    private fun zone(auto: Boolean, override: Boolean) = ClimateZone(
+        key = "anthony", name = "Anthony", climateEntityId = "climate.hp_anthony",
+        autoEntityId = "input_boolean.zone_enable_anthony", overrideEntityId = "input_boolean.override_anthony",
+        tiltEntityId = "t", fanEntityId = "f",
+        presetsHeat = Presets("a", "b", "c"), presetsCool = Presets("a", "b", "c"),
+        autoOn = auto, overrideOn = override
+    )
+
+    @Test
+    fun `it controls every zone except one on override or on HOLD`() {
+        assertTrue(autopilotControls(zone(auto = true, override = false), true))
+        assertFalse(autopilotControls(zone(auto = true, override = true), true))
+        assertFalse(autopilotControls(zone(auto = false, override = false), true))
+    }
+
+    @Test
+    fun `no zone is marked while it is off or its switch is missing`() {
+        assertFalse(autopilotControls(zone(auto = true, override = false), false))
+        assertFalse(autopilotControls(zone(auto = true, override = false), null))
     }
 
     // --- what a pick sends -------------------------------------------------------------------

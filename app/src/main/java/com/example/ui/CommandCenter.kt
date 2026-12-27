@@ -155,6 +155,7 @@ fun CommandCenterHome(
                 Spacer(Modifier.height(6.dp))
                 ZoneGrid(
                     zones = state.zones,
+                    autopilot = { autopilotMark(it, state.globalSettings.autopilotOn, layoutConfig.autopilot) },
                     onZoneClick = onZoneClick,
                     modifier = Modifier
                         .weight(1f)
@@ -191,8 +192,8 @@ fun CommandCenterHome(
  *
  * Layout C of three mockups (2026-10-17): the alarm on one line at the top, because on a phone
  * it is what you check on the way out or in; then one row per heat pump, scanned down like a
- * list of thermostats; energy and people on one small card; the controls at the bottom on two
- * rows, where Chris likes them. It still scrolls if the screen is shorter than this.
+ * list of thermostats; energy and people on one small card; the controls at the bottom, where
+ * Chris likes them, on three rows since Autopilot made house mode five buttons. It still scrolls if the screen is shorter than this.
  */
 @Composable
 private fun NarrowCommandCenter(
@@ -216,13 +217,20 @@ private fun NarrowCommandCenter(
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             ZonesHeader(state, if (layoutConfig.hvacSettings != null) ({ showSettings = true }) else null)
             state.zones.forEach { zone ->
-                CommandZoneRow(zone = zone, onClick = { onZoneClick(zone) })
+                CommandZoneRow(
+                    zone = zone,
+                    autopilot = autopilotMark(zone, state.globalSettings.autopilotOn, layoutConfig.autopilot),
+                    onClick = { onZoneClick(zone) }
+                )
             }
             OtherRoomsLine(state, viewModel)
         }
-        EnergyAndPeopleStrip(viewModel)
-        // Two rows, as on the inner screen: three rows cost the height the zones need.
-        ControlStrip(state = state, viewModel = viewModel, layout = CommandLayout.MEDIUM)
+        // The theme's 24 sp lines around 8.5 to 10 sp labels cost more height here than the third
+        // row of controls does. Closer lines keep all three on the screen without scrolling.
+        androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(lineHeight = 1.2.em)) {
+            EnergyAndPeopleStrip(viewModel)
+            ControlStrip(state = state, viewModel = viewModel, layout = CommandLayout.NARROW)
+        }
     }
 }
 
@@ -232,7 +240,7 @@ private fun NarrowCommandCenter(
  * number, the head and target stacked on the right, and HOLD spelled out because there is room.
  */
 @Composable
-private fun CommandZoneRow(zone: ClimateZone, onClick: () -> Unit) {
+private fun CommandZoneRow(zone: ClimateZone, autopilot: AutopilotMark?, onClick: () -> Unit) {
     val theme = LocalHvacTheme.current
     val activeColor = theme.colorForMode(zone.currentHvacMode)
     val modeTint = theme.tintForMode(zone.currentHvacMode)
@@ -248,6 +256,7 @@ private fun CommandZoneRow(zone: ClimateZone, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp)
+            .autopilotStar(autopilot, theme.bgStart)
             .clickable { onClick() }
             .testTag("cc_zone_${zone.key}")
             .drawBehind {
@@ -264,8 +273,8 @@ private fun CommandZoneRow(zone: ClimateZone, onClick: () -> Unit) {
         colors = CardDefaults.cardColors(
             containerColor = modeTint?.let { hvacActiveCardBgColor(it) } ?: hvacCardBgColor()
         ),
-        border = BorderStroke(
-            1.dp,
+        border = zoneBorder(
+            autopilot,
             when {
                 zone.overrideOn || !zone.autoOn -> hvacActiveBorderAlphaColor(theme.boostColor)
                 modeTint != null -> hvacActiveBorderAlphaColor(modeTint)
@@ -653,6 +662,7 @@ private fun LegendItem(icon: ImageVector, tint: Color, label: String) {
 @Composable
 private fun ZoneGrid(
     zones: List<ClimateZone>,
+    autopilot: (ClimateZone) -> AutopilotMark?,
     onZoneClick: (ClimateZone) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -668,6 +678,7 @@ private fun ZoneGrid(
                 row.forEach { zone ->
                     CommandZoneCard(
                         zone = zone,
+                        autopilot = autopilot(zone),
                         onClick = { onZoneClick(zone) },
                         modifier = Modifier
                             .weight(1f)
@@ -687,10 +698,14 @@ private fun ZoneGrid(
  * it: the body tints by mode (orange heat, blue cool, purple dry, plain off), the border turns red
  * when the zone is not following its schedule (HOLD or an override), and the card only glows and
  * pulses while the head is actually running. Mode alone never glows.
+ *
+ * A zone Autopilot controls gets a green border and a star on its corner instead (2026-12-26). The
+ * body keeps the mode's colour, and a zone on HOLD or override keeps its red border and no star.
  */
 @Composable
-private fun CommandZoneCard(
+internal fun CommandZoneCard(
     zone: ClimateZone,
+    autopilot: AutopilotMark?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -708,6 +723,7 @@ private fun CommandZoneCard(
 
     Card(
         modifier = modifier
+            .autopilotStar(autopilot, theme.bgStart)
             .clickable { onClick() }
             .testTag("cc_zone_${zone.key}")
             .drawBehind {
@@ -724,8 +740,8 @@ private fun CommandZoneCard(
         colors = CardDefaults.cardColors(
             containerColor = modeTint?.let { hvacActiveCardBgColor(it) } ?: hvacCardBgColor()
         ),
-        border = BorderStroke(
-            1.dp,
+        border = zoneBorder(
+            autopilot,
             when {
                 zone.overrideOn || !zone.autoOn -> hvacActiveBorderAlphaColor(theme.boostColor)
                 modeTint != null -> hvacActiveBorderAlphaColor(modeTint)
@@ -1214,12 +1230,19 @@ private fun ControlStrip(state: HvacUiState.Success, viewModel: HvacViewModel, l
                     HotWaterGroup(state, viewModel, 10.sp, Modifier.weight(1.4f))
                 }
                 // Eleven buttons do not fit across the Fold: hot water gets its own row.
-                CommandLayout.MEDIUM, CommandLayout.NARROW -> {
+                CommandLayout.MEDIUM -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         ScheduleGroup(state, viewModel, 10.sp, Modifier.weight(1f))
                         // Five buttons beside the schedule's three.
                         HouseModeGroup(state, viewModel, 10.sp, Modifier.weight(1.4f))
                     }
+                    HotWaterGroup(state, viewModel, 10.sp, Modifier.fillMaxWidth())
+                }
+                // Eight buttons in one row cut the labels off on the Fold's cover screen
+                // ("HE…", "AUTO…"), so each group has its own.
+                CommandLayout.NARROW -> {
+                    ScheduleGroup(state, viewModel, 10.sp, Modifier.fillMaxWidth())
+                    HouseModeGroup(state, viewModel, 10.sp, Modifier.fillMaxWidth())
                     HotWaterGroup(state, viewModel, 10.sp, Modifier.fillMaxWidth())
                 }
             }

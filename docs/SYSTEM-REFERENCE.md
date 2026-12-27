@@ -194,6 +194,13 @@ notification) always turns the switch off first and then sets the mode, even to 
 has. A mode change that comes from Home Assistant never touches the switch. Entity names, label and
 timing are the `autopilot` block of `layout_config.json`; `"autopilot": null` there removes the button.
 
+**Zones under Autopilot (88.0).** While the switch is on, each zone Autopilot controls has a green
+border with a star on its top left corner. That is every zone except one with its override on, or with
+its Auto switch off (HOLD), which Autopilot's server leaves alone too; those keep their red border and
+no star. The mode's colour stays on the card's body. With the switch off or missing the cards look as
+they always did. The rule is `autopilotControls` in `model/Autopilot.kt`, the colour `zoneColor` in the
+`autopilot` block.
+
 **Per zone — 6 zones × 10 helpers = 60:**
 
 For each of `main_level`, `anthony`, `autumn`, `bedroom_1`, `bedroom_2`, `basement`:
@@ -1037,7 +1044,7 @@ answers a duplicate with a bare "Unknown error", so a taken name gets " (2)". Th
 next-step decision (`nextSignInMove`) and the error wording are in `api/HaSignIn.kt` and unit
 tested; `HaSignInClientTest` runs the whole exchange against a fake server. Device names per
 model, the lifespan, the field labels and replacement error wording are in `signIn` in
-`layout_config.json` (6.36.0).
+`layout_config.json` (6.37.0).
 
 ### 6.9 Deploy targets
 

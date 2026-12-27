@@ -917,6 +917,7 @@ fun DynamicTabContent(
                                 Box(modifier = Modifier.weight(1f)) {
                                     ConsolidatedZoneCard(
                                         zone = zone,
+                                        autopilot = autopilotMark(zone, state.globalSettings.autopilotOn, layoutConfig.autopilot),
                                         onClick = { activeZoneDetail = zone },
                                         viewModel = viewModel,
                                         cardHeight = zoneCardHeight
@@ -2614,6 +2615,7 @@ internal fun HotWaterGroup(
 @Composable
 fun ConsolidatedZoneCard(
     zone: ClimateZone,
+    autopilot: AutopilotMark?,
     onClick: () -> Unit,
     viewModel: HvacViewModel,
     // When the caller has measured the space available, the card fills exactly that and its
@@ -2675,6 +2677,7 @@ fun ConsolidatedZoneCard(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (cardHeight != null) Modifier.height(cardHeight) else Modifier)
+            .autopilotStar(autopilot, theme.bgStart)
             .clickable { onClick() }
             .testTag("zone_card_${zone.key}")
             .drawBehind {
@@ -2700,9 +2703,9 @@ fun ConsolidatedZoneCard(
         ),
         // The border carries the EXCEPTION: red for a zone that is not following its schedule,
         // whether that is an override or automations being off. Mode owns the body, so red
-        // here never gets confused for heat.
-        border = BorderStroke(
-            1.dp,
+        // here never gets confused for heat. Green, with the star, for a zone Autopilot controls.
+        border = zoneBorder(
+            autopilot,
             when {
                 zone.overrideOn || !zone.autoOn -> hvacActiveBorderAlphaColor(theme.boostColor)
                 modeTint != null -> hvacActiveBorderAlphaColor(modeTint)

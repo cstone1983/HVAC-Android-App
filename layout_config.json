@@ -1,5 +1,5 @@
 {
-  "version": "6.36.0",
+  "version": "6.37.0",
   "appTitle": "Home Control",
   "roomTempDecimals": 1,
   "roomTempChangeSeconds": 20,
@@ -394,6 +394,7 @@
     "reasonEntityId": "input_text.autopilot_says",
     "label": "Autopilot",
     "color": "#14B8A6",
+    "zoneColor": "#22C55E",
     "startCheckSeconds": 10
   },
   "hvacSettings": {

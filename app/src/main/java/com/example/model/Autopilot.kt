@@ -27,6 +27,8 @@ data class AutopilotConfig(
     val reasonEntityId: String? = "input_text.autopilot_says",
     val label: String? = "Autopilot",
     val color: String? = "#14B8A6",
+    /** The border and star on each zone Autopilot controls. */
+    val zoneColor: String? = "#22C55E",
     /**
      * How long the switch has to stay on before a pick counts as taken. Autopilot looks every
      * 4 seconds and switches itself back off when it can't run.
@@ -43,6 +45,15 @@ fun autopilotSwitch(config: AutopilotConfig?, states: Map<String, EntityState>):
         else -> null
     }
 }
+
+/**
+ * Whether Autopilot controls this zone right now, for the green border and star on its card: every
+ * zone while Autopilot is on, unless its manual override is on (Chris, 2026-12-26). A zone on HOLD
+ * (its Auto switch off) doesn't count either: Autopilot leaves those rooms alone, so the card keeps
+ * its red HOLD border instead of claiming otherwise.
+ */
+fun autopilotControls(zone: ClimateZone, autopilotOn: Boolean?): Boolean =
+    autopilotOn == true && zone.autoOn && !zone.overrideOn
 
 /** Autopilot's reason, or null when it gave none. */
 fun autopilotReason(config: AutopilotConfig?, states: Map<String, EntityState>): String? {
