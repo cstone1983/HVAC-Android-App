@@ -202,6 +202,11 @@ star, because Autopilot's server leaves it alone. The mode's colour stays on the
 switch off or missing the cards look as they always did. The rule is `autopilotControls` in
 `model/Autopilot.kt`, the colour `zoneColor` in the `autopilot` block.
 
+Since 90.0 the "Living room only" setting on the heat pump settings page follows the same rule for Main
+Level: while Autopilot controls that zone the whole setting has the same border and star, and its switch
+is grayed out and can't be used. The switch still shows whether `input_select.main_level_heads` is on.
+The page's other rows don't change.
+
 **Per zone — 6 zones × 10 helpers = 60:**
 
 For each of `main_level`, `anthony`, `autumn`, `bedroom_1`, `bedroom_2`, `basement`:

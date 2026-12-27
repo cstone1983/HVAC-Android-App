@@ -58,6 +58,7 @@ import com.example.viewmodel.HvacViewModel
 /** Amber: something deliberately not running as usual. Matches the mock-up agreed 2026-11-06. */
 internal val ConditionOnColor = Color(0xFFF0A24B)
 private val NightColor = Color(0xFF5AA9FF)
+private val SettingsBackground = Color(0xFF101A2B)
 
 /** Any touch inside a dialog window counts as use, so the idle timer does not close it mid-tap. */
 private fun Modifier.touchesClock(clock: InteractionClock): Modifier = pointerInput(clock) {
@@ -111,7 +112,7 @@ fun HeatPumpSettingsDialog(state: HvacUiState.Success, viewModel: HvacViewModel,
                 .widthIn(max = 600.dp)
                 .fillMaxWidth()
                 .clip(themedShape(16.dp))
-                .background(Color(0xFF101A2B))
+                .background(SettingsBackground)
                 .border(1.dp, Color.White.copy(alpha = 0.12f), themedShape(16.dp))
                 .touchesClock(clock)
                 .verticalScroll(rememberScrollState())
@@ -141,7 +142,13 @@ fun HeatPumpSettingsDialog(state: HvacUiState.Success, viewModel: HvacViewModel,
 
             if (headChoiceZones.isNotEmpty() || stayOn.isNotEmpty()) {
                 SectionLabel(cfg.stayOnHeading ?: "STAYS ON UNTIL YOU TURN IT OFF")
-                headChoiceZones.forEach { zone -> HeadChoiceRow(zone, viewModel) }
+                headChoiceZones.forEach { zone ->
+                    HeadChoiceRow(
+                        zone = zone,
+                        autopilot = autopilotMark(zone, state.globalSettings.autopilotOn, layoutConfig.autopilot),
+                        onToggle = { viewModel.setHeadChoice(zone, it) }
+                    )
+                }
                 stayOn.forEach { c ->
                     SwitchRow(
                         title = c.config.name.orEmpty(),
@@ -259,35 +266,55 @@ private fun SectionLabel(text: String) {
     )
 }
 
+/**
+ * "Living room only". While Autopilot controls the zone the whole setting has the same green border
+ * and star as the zone's card, and its switch is grayed out and can't be used (Chris, 2026-12-27).
+ * The switch still shows whether the setting is on.
+ */
 @Composable
-private fun HeadChoiceRow(zone: ClimateZone, viewModel: HvacViewModel) {
+internal fun HeadChoiceRow(zone: ClimateZone, autopilot: AutopilotMark?, onToggle: (Boolean) -> Unit) {
     val choice = zone.headChoice ?: return
     SwitchRow(
         title = choice.switchOption,
         description = choice.description,
         on = zone.headChoiceSwitchOn,
         tag = "hp_head_choice_${zone.key}",
-        onToggle = { viewModel.setHeadChoice(zone, it) }
+        lockedBy = autopilot,
+        onToggle = onToggle
     )
 }
 
-/** A whole row that flips a switch: the row is the tap target, the switch shows the state. */
+/**
+ * A whole row that flips a switch: the row is the tap target, the switch shows the state. With
+ * [lockedBy] set, Autopilot has it: its border and star around the row, the switch grayed out, and
+ * no taps anywhere on the row.
+ */
 @Composable
-private fun SwitchRow(title: String, description: String?, on: Boolean, tag: String, onToggle: (Boolean) -> Unit) {
+private fun SwitchRow(
+    title: String,
+    description: String?,
+    on: Boolean,
+    tag: String,
+    lockedBy: AutopilotMark? = null,
+    onToggle: (Boolean) -> Unit
+) {
+    val shape = themedShape(10.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .autopilotStar(lockedBy, SettingsBackground) { "${if (on) "On" else "Off"}, ${it.label} controls this" }
             .heightIn(min = 64.dp)
-            .clip(themedShape(10.dp))
+            .clip(shape)
             .background(if (on) ConditionOnColor.copy(alpha = 0.08f) else Color.Transparent)
-            .toggleable(value = on, role = Role.Switch, onValueChange = onToggle)
+            .then(if (lockedBy != null) Modifier.border(zoneBorder(lockedBy, Color.Transparent), shape) else Modifier)
+            .toggleable(value = on, enabled = lockedBy == null, role = Role.Switch, onValueChange = onToggle)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag(tag)
     ) {
         RowText(title, description, on, ConditionOnColor, Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
-        BigSwitch(on)
+        BigSwitch(on, locked = lockedBy != null)
     }
 }
 
@@ -421,12 +448,19 @@ private fun RowText(title: String, description: String?, on: Boolean, onColor: C
     }
 }
 
+/** [locked] is gray whether it is on or off; the knob's side still tells which. */
 @Composable
-private fun BigSwitch(on: Boolean) {
+private fun BigSwitch(on: Boolean, locked: Boolean = false) {
+    val track = when {
+        locked -> Color.White.copy(alpha = if (on) 0.4f else 0.18f)
+        on -> ConditionOnColor
+        else -> Color.White.copy(alpha = 0.18f)
+    }
     Box(
         modifier = Modifier
+            .alpha(if (locked) 0.4f else 1f)
             .size(width = 52.dp, height = 30.dp)
-            .background(if (on) ConditionOnColor else Color.White.copy(alpha = 0.18f), RoundedCornerShape(15.dp))
+            .background(track, RoundedCornerShape(15.dp))
     ) {
         Box(
             modifier = Modifier

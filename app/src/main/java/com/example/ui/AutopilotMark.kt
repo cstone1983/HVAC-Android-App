@@ -34,10 +34,15 @@ internal fun zoneBorder(mark: AutopilotMark?, normal: Color): BorderStroke =
  * The star on the card's top left corner: the four-pointed one from the Autopilot button. It sits on
  * the corner of the border, a little outside the card, so it takes no room from the zone's icon and name.
  */
-internal fun Modifier.autopilotStar(mark: AutopilotMark?, behind: Color): Modifier =
+internal fun Modifier.autopilotStar(
+    mark: AutopilotMark?,
+    behind: Color,
+    /** What a screen reader says. */
+    describe: (AutopilotMark) -> String = { "${it.label} controls this zone" }
+): Modifier =
     if (mark == null) this
     else this
-        .semantics { stateDescription = "${mark.label} controls this zone" }
+        .semantics { stateDescription = describe(mark) }
         .drawWithContent {
             drawContent()
             // Far enough in that the first column's star is whole at the edge of a wall tablet,
