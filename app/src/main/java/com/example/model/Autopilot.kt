@@ -16,11 +16,12 @@ import kotlinx.coroutines.CancellationException
  * here or on the notification, never because the mode changed in Home Assistant.
  *
  * Every field can be changed over the air. The defaults are here so a device still holding an
- * older layout has the option too. `"autopilot": null` in the layout hides it.
+ * older layout has the option too. The picker always lists Autopilot (Chris, 2026-12-26); only
+ * `"autopilot": null` in the layout takes it out.
  */
 @JsonClass(generateAdapter = true)
 data class AutopilotConfig(
-    /** On = Autopilot is in charge. The option is hidden while this is missing or unavailable. */
+    /** On = Autopilot is in charge. While this is missing or unavailable a pick only says so. */
     val controlEntityId: String? = "input_boolean.autopilot_control",
     /** Why Autopilot switched itself back off, in its own words. */
     val reasonEntityId: String? = "input_text.autopilot_says",
@@ -33,7 +34,7 @@ data class AutopilotConfig(
     val startCheckSeconds: Int? = 10
 )
 
-/** What [AutopilotConfig.controlEntityId] says: true or false, or null when there is no Autopilot to offer. */
+/** What [AutopilotConfig.controlEntityId] says: true or false, or null when it is missing or not reporting. */
 fun autopilotSwitch(config: AutopilotConfig?, states: Map<String, EntityState>): Boolean? {
     val id = config?.controlEntityId?.takeIf { it.isNotBlank() } ?: return null
     return when (states[id]?.state?.lowercase()) {
@@ -48,6 +49,33 @@ fun autopilotReason(config: AutopilotConfig?, states: Map<String, EntityState>):
     val id = config?.reasonEntityId?.takeIf { it.isNotBlank() } ?: return null
     return states[id]?.state?.trim()?.takeIf { !isNotReporting(it) }
 }
+
+/** What a pop-up says when picking Autopilot changed nothing. */
+data class AutopilotNotice(val title: String, val message: String)
+
+/**
+ * The notice for a pick that can't be made because the switch isn't there, or null when it is.
+ * Nothing is sent to Home Assistant in that case, and the message says the house stays as it was.
+ */
+fun autopilotMissingNotice(config: AutopilotConfig, states: Map<String, EntityState>, houseMode: String?): AutopilotNotice? {
+    if (autopilotSwitch(config, states) != null) return null
+    val label = config.autopilotLabel
+    val exists = config.controlEntityId?.let { it in states } == true
+    return AutopilotNotice(
+        title = if (exists) "$label isn't available right now" else "$label isn't available yet",
+        message = (if (exists) "Its switch in Home Assistant isn't responding." else "Its switch isn't set up in Home Assistant yet.") +
+            houseStaysOn(houseMode)
+    )
+}
+
+/** " The house stays on Heat." */
+private fun houseStaysOn(houseMode: String?): String =
+    if (houseMode == null || isNotReporting(houseMode)) " Nothing was changed."
+    else " The house stays on ${houseMode.lowercase().replaceFirstChar { it.uppercase() }}."
+
+/** The name to show, whatever the layout holds. */
+val AutopilotConfig?.autopilotLabel: String
+    get() = this?.label?.takeIf { it.isNotBlank() } ?: "Autopilot"
 
 // ---------------------------------------------------------------------------------------------
 // Picking a mode

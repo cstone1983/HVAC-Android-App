@@ -1217,8 +1217,8 @@ private fun ControlStrip(state: HvacUiState.Success, viewModel: HvacViewModel, l
                 CommandLayout.MEDIUM, CommandLayout.NARROW -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         ScheduleGroup(state, viewModel, 10.sp, Modifier.weight(1f))
-                        // One more button to fit once Home Assistant offers Autopilot.
-                        HouseModeGroup(state, viewModel, 10.sp, Modifier.weight(if (state.globalSettings.autopilotOn != null) 1.4f else 1f))
+                        // Five buttons beside the schedule's three.
+                        HouseModeGroup(state, viewModel, 10.sp, Modifier.weight(1.4f))
                     }
                     HotWaterGroup(state, viewModel, 10.sp, Modifier.fillMaxWidth())
                 }

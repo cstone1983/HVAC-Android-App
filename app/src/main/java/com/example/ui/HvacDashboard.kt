@@ -68,6 +68,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.lifecycle.LifecycleEventObserver
+import com.example.model.autopilotLabel
 import com.example.model.*
 import com.example.ui.theme.*
 import com.example.viewmodel.HvacUiState
@@ -678,16 +679,15 @@ fun HvacDashboard(
                         val autopilotNotice by viewModel.autopilotNotice.collectAsStateWithLifecycle()
                         // Never over the alarm keypad.
                         val keypadUp by viewModel.showAlarmKeypad.collectAsStateWithLifecycle()
-                        autopilotNotice?.takeIf { !keypadUp }?.let { reason ->
-                            val label = viewModel.getActiveLayoutConfig().autopilot?.label?.takeIf { it.isNotBlank() } ?: "Autopilot"
+                        autopilotNotice?.takeIf { !keypadUp }?.let { notice ->
                             // Closes by itself, so a wall panel nobody is standing at doesn't keep it.
-                            LaunchedEffect(reason) {
+                            LaunchedEffect(notice) {
                                 kotlinx.coroutines.delay(60_000L)
                                 viewModel.dismissAutopilotNotice()
                             }
                             NoticeDialog(
-                                title = "$label isn't available right now",
-                                message = reason,
+                                title = notice.title,
+                                message = notice.message,
                                 onDismiss = { viewModel.dismissAutopilotNotice() }
                             )
                         }
@@ -2274,8 +2274,10 @@ internal fun HouseModeGroup(
 }
 
 /**
- * The house mode picker itself. [autopilotOn] null means Home Assistant has no Autopilot switch:
- * no fifth button, no line beside the title, everything as it was.
+ * The house mode picker itself. Autopilot is always in it (Chris, 2026-12-26). [autopilotOn] null
+ * means Home Assistant has no Autopilot switch: a tap then goes straight to [onAutopilot], which
+ * says it isn't available, and the other buttons work as they always did. Only a layout with no
+ * [autopilot] leaves the button out.
  */
 @Composable
 internal fun HouseModeButtons(
@@ -2289,7 +2291,7 @@ internal fun HouseModeButtons(
     modifier: Modifier = Modifier
 ) {
     val theme = LocalHvacTheme.current
-    val autopilotLabel = autopilot?.label?.takeIf { it.isNotBlank() } ?: "Autopilot"
+    val autopilotLabel = autopilot.autopilotLabel
     val autopilotColor = parseHexColor(autopilot?.color, Color(0xFF14B8A6))
     val onAuto = autopilotOn == true
     val modeName = houseMode.lowercase().replaceFirstChar { it.uppercase() }
@@ -2348,7 +2350,7 @@ internal fun HouseModeButtons(
                     onClick = { onMode(label) }
                 )
             }
-            if (autopilotOn != null) {
+            if (autopilot != null) {
                 var confirmAutopilot by remember { mutableStateOf(false) }
                 SegmentedControlButton(
                     label = autopilotLabel,
@@ -2359,7 +2361,14 @@ internal fun HouseModeButtons(
                     testTagId = "main_hvac_mode_btn_autopilot",
                     // Nine letters where the others have four.
                     weight = 1.5f,
-                    onClick = { if (!onAuto && !autopilotStarting) confirmAutopilot = true }
+                    onClick = {
+                        when {
+                            onAuto || autopilotStarting -> Unit
+                            // Nothing to turn on, so nothing to confirm.
+                            autopilotOn == null -> onAutopilot()
+                            else -> confirmAutopilot = true
+                        }
+                    }
                 )
                 if (confirmAutopilot) {
                     ConfirmDialog(

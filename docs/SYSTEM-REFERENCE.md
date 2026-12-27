@@ -183,15 +183,16 @@ contract between the two systems.
 | `input_select.global_hvac_mode` | `heat`, `cool`, `dry`, `off` | what the whole house should do. `off` means *scheduling is paused*, not that nothing may run |
 | `input_select.house_schedule_state` | `Day`, `Night`, `Away` | which preset column to read. **Capitalised in HA, lowercased everywhere in code** |
 
-**Autopilot (86.0).** The mode picker shows a fifth choice, Autopilot, once Home Assistant has
-`input_boolean.autopilot_control`; without it (or while it is unavailable) the option is hidden and
-nothing changes. It is a switch beside the house mode, not a new `global_hvac_mode` value. Picking
+**Autopilot (86.0, always shown since 87.0).** The mode picker has a fifth choice, Autopilot, run by
+`input_boolean.autopilot_control`. While Home Assistant has no such switch (or it is unavailable),
+picking Autopilot only says it isn't available: nothing is sent, and Heat, Cool, Dry and Off work as
+before. It is a switch beside the house mode, not a new `global_hvac_mode` value. Picking
 Autopilot asks, then turns the switch on and writes nothing else; Autopilot's own server may set the
 mode to `heat`. If the switch goes back off within 10 seconds the app says Autopilot isn't available,
 with the text of `input_text.autopilot_says`. A tap on Heat, Cool, Dry or Off (panel, phone or
 notification) always turns the switch off first and then sets the mode, even to the mode it already
 has. A mode change that comes from Home Assistant never touches the switch. Entity names, label and
-timing are the `autopilot` block of `layout_config.json`.
+timing are the `autopilot` block of `layout_config.json`; `"autopilot": null` there removes the button.
 
 **Per zone — 6 zones × 10 helpers = 60:**
 

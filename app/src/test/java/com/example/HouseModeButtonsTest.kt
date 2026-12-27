@@ -24,7 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The house mode picker with and without Autopilot, and what its buttons ask for. */
+/** The house mode picker with and without Autopilot's switch, and what its buttons ask for. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w1007dp-h601dp-land-tvdpi", sdk = [36])
@@ -36,6 +36,7 @@ class HouseModeButtonsTest {
     private var mode by mutableStateOf("heat")
     private var on by mutableStateOf<Boolean?>(null)
     private var starting by mutableStateOf(false)
+    private var config by mutableStateOf<AutopilotConfig?>(AutopilotConfig())
 
     private val autopilot = "main_hvac_mode_btn_autopilot"
 
@@ -43,7 +44,7 @@ class HouseModeButtonsTest {
         MyApplicationTheme {
             HouseModeButtons(
                 houseMode = mode,
-                autopilot = AutopilotConfig(),
+                autopilot = config,
                 autopilotOn = on,
                 autopilotStarting = starting,
                 titleFontSize = 10.sp,
@@ -56,12 +57,30 @@ class HouseModeButtonsTest {
     }
 
     @Test
-    fun `no switch in Home Assistant, no Autopilot anywhere`() {
+    fun `without the switch Autopilot is listed and a tap goes straight to the notice`() {
+        show()
+        compose.onNodeWithText("AUTOPILOT").assertIsDisplayed()
+        compose.onNodeWithTag("autopilot_status").assertDoesNotExist()
+        compose.onNodeWithTag(autopilot).performClick()
+        // Nothing to turn on, so no "Turn on" question.
+        compose.onNodeWithText("Turn on").assertDoesNotExist()
+        assertEquals(listOf("autopilot"), picked)
+    }
+
+    @Test
+    fun `without the switch the other modes work as before`() {
+        show()
+        for (m in listOf("heat", "cool", "dry")) compose.onNodeWithTag("main_hvac_mode_btn_$m").performClick()
+        compose.onNodeWithTag("main_hvac_mode_btn_off").performClick()
+        compose.onNodeWithText("Turn off").performClick()
+        assertEquals(listOf("heat", "cool", "dry", "off"), picked)
+    }
+
+    @Test
+    fun `only a layout without Autopilot leaves the button out`() {
+        config = null
         show()
         compose.onNodeWithTag(autopilot).assertDoesNotExist()
-        compose.onNodeWithTag("autopilot_status").assertDoesNotExist()
-        compose.onNodeWithTag("main_hvac_mode_btn_cool").performClick()
-        assertEquals(listOf("cool"), picked)
     }
 
     @Test

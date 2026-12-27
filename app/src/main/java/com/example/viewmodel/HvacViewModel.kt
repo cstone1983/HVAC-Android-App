@@ -941,8 +941,8 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
     val autopilotStarting: StateFlow<Boolean> = _autopilotStarting.asStateFlow()
 
     /** Why the last Autopilot pick didn't take, until it is dismissed. */
-    private val _autopilotNotice = MutableStateFlow<String?>(null)
-    val autopilotNotice: StateFlow<String?> = _autopilotNotice.asStateFlow()
+    private val _autopilotNotice = MutableStateFlow<com.example.model.AutopilotNotice?>(null)
+    val autopilotNotice: StateFlow<com.example.model.AutopilotNotice?> = _autopilotNotice.asStateFlow()
 
     /** Counts mode picks, so a newer pick ends the watch on an older Autopilot one. */
     private var houseModePick = 0
@@ -2161,12 +2161,18 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
      * switches itself back off when it can't run, so the switch is watched for
      * [com.example.model.AutopilotConfig.startCheckSeconds] before the pick counts, and a notice
      * says why if it didn't take. Nothing here is shown ahead of Home Assistant's own answer.
+     *
+     * With no switch in Home Assistant nothing is sent at all, and the notice says so.
      */
     fun selectAutopilot() {
-        val config = getActiveLayoutConfig().autopilot
-        if (com.example.model.autopilotSwitch(config, _entityStates.value) == null) return
-        val entityId = config?.controlEntityId ?: return
-        val label = config.label?.takeIf { it.isNotBlank() } ?: "Autopilot"
+        val config = getActiveLayoutConfig().autopilot ?: return
+        val houseMode = _entityStates.value["input_select.global_hvac_mode"]?.state
+        com.example.model.autopilotMissingNotice(config, _entityStates.value, houseMode)?.let {
+            _autopilotNotice.value = it
+            return
+        }
+        val entityId = config.controlEntityId ?: return
+        val label = config.autopilotLabel
 
         val pick = ++houseModePick
         _autopilotStarting.value = true
@@ -2210,10 +2216,11 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
                     // The reason is written separately from the switch; give it a moment to arrive.
                     delay(1_500L)
                     if (pick != houseModePick) return@launch
-                    val mode = _entityStates.value["input_select.global_hvac_mode"]?.state?.lowercase()
-                    _autopilotNotice.value = com.example.model.autopilotReason(config, _entityStates.value)
-                        ?: ("It switched itself back off and gave no reason." +
-                            if (mode != null && !com.example.model.isNotReporting(mode)) " The house mode is ${mode.replaceFirstChar { it.uppercase() }}." else "")
+                    _autopilotNotice.value = com.example.model.AutopilotNotice(
+                        title = "$label isn't available right now",
+                        message = com.example.model.autopilotReason(config, _entityStates.value)
+                            ?: "It switched itself back off and gave no reason."
+                    )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

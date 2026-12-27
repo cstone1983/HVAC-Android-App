@@ -6,6 +6,7 @@ import com.example.model.AutopilotStartCheck
 import com.example.model.AutopilotStartCheck.Verdict
 import com.example.model.HouseModeResult
 import com.example.model.HvacLayoutConfig
+import com.example.model.autopilotMissingNotice
 import com.example.model.autopilotReason
 import com.example.model.autopilotSwitch
 import com.example.model.houseModeDoing
@@ -25,10 +26,10 @@ class AutopilotTest {
     private fun states(vararg s: Pair<String, String>) =
         s.associate { (id, state) -> id to EntityState(entity_id = id, state = state, attributes = null) }
 
-    // --- offered or hidden ------------------------------------------------------------------
+    // --- is the switch there ----------------------------------------------------------------
 
     @Test
-    fun `hidden until Home Assistant has the switch`() {
+    fun `no reading until Home Assistant has the switch`() {
         assertNull(autopilotSwitch(config, emptyMap()))
         assertNull(autopilotSwitch(config, states("input_select.global_hvac_mode" to "heat")))
         assertNull(autopilotSwitch(config, states(control to "unavailable")))
@@ -41,6 +42,20 @@ class AutopilotTest {
     fun `follows the switch once it is there`() {
         assertEquals(true, autopilotSwitch(config, states(control to "on")))
         assertEquals(false, autopilotSwitch(config, states(control to "off")))
+    }
+
+    @Test
+    fun `picking it without the switch says so and names the mode the house stays on`() {
+        val missing = autopilotMissingNotice(config, states("input_select.global_hvac_mode" to "heat"), "heat")!!
+        assertEquals("Autopilot isn't available yet", missing.title)
+        assertEquals("Its switch isn't set up in Home Assistant yet. The house stays on Heat.", missing.message)
+
+        val down = autopilotMissingNotice(config, states(control to "unavailable"), "unavailable")!!
+        assertEquals("Autopilot isn't available right now", down.title)
+        assertEquals("Its switch in Home Assistant isn't responding. Nothing was changed.", down.message)
+
+        assertNull(autopilotMissingNotice(config, states(control to "off"), "heat"))
+        assertNull(autopilotMissingNotice(config, states(control to "on"), "heat"))
     }
 
     @Test
