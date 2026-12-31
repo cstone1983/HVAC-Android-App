@@ -68,7 +68,8 @@ class ZonesListScreen(
             val modeStr = zone.hvacMode.uppercase(Locale.US)
             val fanStr = zone.fanMode
 
-            val primaryText = "Current: $currTempStr  •  Target: $targetTempStr"
+            // An off head only remembers the number it went off with, so there is no target to show.
+            val primaryText = "Current: $currTempStr" + if (modeStr == "OFF") "" else "  •  Target: $targetTempStr"
             val secondaryText = "Mode: $modeStr  •  Fan: $fanStr"
 
             // Set appropriate tint color based on HVAC active mode

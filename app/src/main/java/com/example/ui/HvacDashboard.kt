@@ -2833,9 +2833,9 @@ fun ConsolidatedZoneCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    // The target stays useful when the zone is off — it says what the room
-                    // will aim for once it runs. The status text on the right already says OFF.
-                    text = "SET ${zone.targetTemp?.toInt() ?: "--"}°",
+                    // Empty when the zone is off: the head only remembers the number it went off
+                    // with, not what the room will aim for. The status on the right says OFF.
+                    text = zone.setLabel,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Black,
                     color = if (zone.isCalling) activeColor else Color.White.copy(alpha = 0.5f),

@@ -576,6 +576,32 @@ data class ClimateZone(
     val headsInUse: List<String>
         get() = listOfNotNull(climateEntityId, secondaryClimateEntityId).filter { it !in pausedHeads }
 
+    private data class HeadNow(val mode: String, val target: Double?)
+
+    private val headsNow: List<HeadNow>
+        get() = headsInUse.ifEmpty { listOf(climateEntityId) }.map {
+            if (it == climateEntityId) HeadNow(currentHvacMode.lowercase(), targetTemp)
+            else HeadNow(secondaryHvacMode?.lowercase() ?: "unavailable", secondaryTargetTemp)
+        }
+
+    /** Switched off: no head in use is on, and at least one says so itself rather than not reporting. */
+    val isOff: Boolean
+        get() = headsNow.none { it.mode != "off" && it.mode !in notReportingModes } && headsNow.any { it.mode == "off" }
+
+    /**
+     * What the zone is set to right now, for showing only: null while it is off. A head that is off
+     * keeps the number it had when it went off, and nothing is sent to it, so that number can
+     * disagree with the schedule without meaning anything (Chris, 2026-12-31). With two heads it is
+     * the number of the first one that is on.
+     */
+    val liveTarget: Double?
+        get() = if (isOff) null
+            else (headsNow.firstOrNull { it.mode != "off" && it.mode !in notReportingModes } ?: headsNow.first()).target
+
+    /** "SET 72°" on the cards, empty while the zone is off. */
+    val setLabel: String
+        get() = if (isOff) "" else "SET ${liveTarget?.toInt() ?: "--"}°"
+
     /** True while the card's switch is on ("Living room only"). */
     val headChoiceSwitchOn: Boolean
         get() = headChoice != null && headChoiceValue.equals(headChoice.switchOption, ignoreCase = true)

@@ -245,7 +245,7 @@ private val LocalPopupCompact = compositionLocalOf { false }
 /** Wide enough for two columns of controls: both wall tablets and the unfolded Fold. */
 private val TWO_COLUMN_MIN_WIDTH: Dp = 640.dp
 
-private data class ScheduleBlock(val label: String, val entityId: String, val value: Double?, val active: Boolean)
+internal data class ScheduleBlock(val label: String, val entityId: String, val value: Double?, val active: Boolean)
 
 private fun plainStatus(zone: ClimateZone): String {
     val mode = zone.currentHvacMode.lowercase()
@@ -306,7 +306,7 @@ private fun popupZoneIcon(key: String): ImageVector = when (key) {
 
 /** The room reading (what the card shows) beside the big stepper for the block in force. */
 @Composable
-private fun ReadingAndTarget(
+internal fun ReadingAndTarget(
     zone: ClimateZone,
     activeBlock: ScheduleBlock?,
     activeColor: Color,
@@ -352,7 +352,7 @@ private fun ReadingAndTarget(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (activeBlock != null) StepButton(Icons.Default.Remove, "Lower ${activeBlock.label} target", 56.dp, "zone_target_down_${zone.key}") { onStep(-1.0) }
                 Text(
-                    (activeBlock?.value ?: zone.targetTemp)?.let { "${it.toInt()}°" } ?: "--°",
+                    (activeBlock?.value ?: zone.liveTarget)?.let { "${it.toInt()}°" } ?: "--°",
                     fontSize = 40.sp,
                     fontWeight = FontWeight.Medium,
                     color = activeColor,
@@ -362,14 +362,16 @@ private fun ReadingAndTarget(
                 if (activeBlock != null) StepButton(Icons.Default.Add, "Raise ${activeBlock.label} target", 56.dp, "zone_target_up_${zone.key}") { onStep(1.0) }
             }
             // The schedule number and what the head is actually holding can differ (a manual
-            // change, or a head that is off); say so rather than show one and imply the other.
-            val live = zone.targetTemp
+            // change); say so rather than show one and imply the other. A head that is off holds
+            // nothing, so its old number isn't shown.
+            val live = zone.liveTarget
             if (LocalPendingSetpoints.current.containsKey(zone.key)) {
                 SetpointStatusLine(zone.key, fontSize = 14.sp)
             } else if (zone.boostDegrees > 0 && zone.conditionLabel != null) {
                 // The steppers change the schedule number, and changing it ends the Boost.
                 Text(
-                    "Boost: head set to ${live?.toInt()?.let { "$it°" } ?: "--"} · changing this ends Boost",
+                    if (zone.isOff) "Boost: head is off · changing this ends Boost"
+                    else "Boost: head set to ${live?.toInt()?.let { "$it°" } ?: "--"} · changing this ends Boost",
                     fontSize = 13.sp,
                     color = ConditionOnColor
                 )

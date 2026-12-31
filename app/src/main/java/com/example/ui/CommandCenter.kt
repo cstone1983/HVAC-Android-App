@@ -395,8 +395,9 @@ private fun CommandZoneRow(zone: ClimateZone, autopilot: AutopilotMark?, onClick
                     )
                 }
                 // No room for the condition's name here; an amber SET says one is changing the target.
+                // Empty while the zone is off, so the head reading above stays where it is.
                 Text(
-                    text = "SET ${zone.targetTemp?.toInt() ?: "--"}°",
+                    text = zone.setLabel,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 0.6.sp,
@@ -904,8 +905,9 @@ internal fun CommandZoneCard(
                     // card and its big reading stay exactly where they are when it appears.
                     Box(contentAlignment = Alignment.BottomEnd) {
                         // "SET 72° BOOST": a house condition from the settings page is changing it.
+                        // Off: no number, since the head only remembers the one it went off with.
                         Text(
-                            text = "SET ${zone.targetTemp?.toInt() ?: "--"}°" + (zone.conditionLabel?.let { " $it" } ?: ""),
+                            text = listOfNotNull(zone.setLabel.ifEmpty { null }, zone.conditionLabel).joinToString(" "),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Black,
                             letterSpacing = 0.8.sp,

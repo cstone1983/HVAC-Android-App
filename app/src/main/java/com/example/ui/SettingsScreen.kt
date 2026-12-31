@@ -636,7 +636,7 @@ private fun AppearancePreview(background: String, presetId: String, height: Dp =
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             PreviewZone("Main Level", "RUNNING", "66°", "SET 70°", theme.heatColor, Modifier.weight(1f))
-            PreviewZone("Anthony", "OFF", "67°", "SET 70°", null, Modifier.weight(1f))
+            PreviewZone("Anthony", "OFF", "67°", "", null, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("DAY" to true, "NIGHT" to false, "AWAY" to false).forEach { (label, on) ->

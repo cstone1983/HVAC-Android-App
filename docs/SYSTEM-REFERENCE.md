@@ -207,6 +207,12 @@ Level: while Autopilot controls that zone the whole setting has the same border 
 is grayed out and can't be used. The switch still shows whether `input_select.main_level_heads` is on.
 The page's other rows don't change.
 
+**Set number while a zone is off (91.0).** A head that is off keeps the `temperature` it went off with, and
+nothing is sent to it, so that number is old. The cards' "SET nn°", the pop-up's "head set to nn°" and the
+car's "Target" are left out while the zone is off, and come back when a head is on. Main Level is off only
+when none of its heads in use is on; otherwise it shows the number of the first one that is. See `isOff`
+and `liveTarget` in `ClimateZone`. "Setting to" and "Updating" still show for a change just made.
+
 **Per zone — 6 zones × 10 helpers = 60:**
 
 For each of `main_level`, `anthony`, `autumn`, `bedroom_1`, `bedroom_2`, `basement`:
