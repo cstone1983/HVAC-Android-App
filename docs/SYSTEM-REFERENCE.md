@@ -202,6 +202,17 @@ star, because Autopilot's server leaves it alone. The mode's colour stays on the
 switch off or missing the cards look as they always did. The rule is `autopilotControls` in
 `model/Autopilot.kt`, the colour `zoneColor` in the `autopilot` block.
 
+**Autopilot's plan (93.0).** The PLAN button beside HEAT PUMPS and its gear opens a pop-up with what
+Autopilot is doing now, the next three days and the rooms that are off. Display only. It reads the
+attributes of one sensor, `planEntityId` in the `autopilot` block (default `sensor.autopilot_plan`,
+written only in `AutopilotConfig`; blank takes the button away). The format is at the top of
+`model/AutopilotPlan.kt`. With Autopilot's switch off, or `on: false`, it says Autopilot isn't running
+the heat. With no sensor, or one that isn't reporting, it says "No plan right now". A plan more than 40
+minutes old isn't shown, only when it was last updated. A block by the other Autopilot version is marked
+EXPECTED. Rooms Autopilot names after a zone key ("Bedroom 1", "Anthony's Room") are shown under the
+zone's name in the app. Anyone in the house can read the tablets, so the plan must not say where a
+person is. The real plan holds the household's hours: never put a copy of it in this repo.
+
 Since 90.0 the "Living room only" setting on the heat pump settings page follows the same rule for Main
 Level: while Autopilot controls that zone the whole setting has the same border and star, and its switch
 is grayed out and can't be used. The switch still shows whether `input_select.main_level_heads` is on.

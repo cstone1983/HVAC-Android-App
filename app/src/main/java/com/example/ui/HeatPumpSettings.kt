@@ -57,11 +57,11 @@ import com.example.viewmodel.HvacViewModel
 
 /** Amber: something deliberately not running as usual. Matches the mock-up agreed 2026-11-06. */
 internal val ConditionOnColor = Color(0xFFF0A24B)
-private val NightColor = Color(0xFF5AA9FF)
-private val SettingsBackground = Color(0xFF101A2B)
+internal val NightColor = Color(0xFF5AA9FF)
+internal val SettingsBackground = Color(0xFF101A2B)
 
 /** Any touch inside a dialog window counts as use, so the idle timer does not close it mid-tap. */
-private fun Modifier.touchesClock(clock: InteractionClock): Modifier = pointerInput(clock) {
+internal fun Modifier.touchesClock(clock: InteractionClock): Modifier = pointerInput(clock) {
     awaitPointerEventScope {
         while (true) {
             awaitPointerEvent(PointerEventPass.Initial)

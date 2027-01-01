@@ -127,6 +127,8 @@ fun CommandCenterHome(
     val medium = layout == CommandLayout.MEDIUM
     var showSettings by remember { mutableStateOf(false) }
     if (showSettings) HeatPumpSettingsDialog(state, viewModel, onDismiss = { showSettings = false })
+    var showPlan by remember { mutableStateOf(false) }
+    if (showPlan) AutopilotPlanDialog(viewModel, onDismiss = { showPlan = false })
     val layoutConfig by viewModel.layoutConfig.collectAsStateWithLifecycle()
     val openSettings: (() -> Unit)? = if (layoutConfig.hvacSettings != null) ({ showSettings = true }) else null
     Column(
@@ -151,7 +153,11 @@ fun CommandCenterHome(
                     .weight(1f)
                     .fillMaxHeight()
             ) {
-                ZonesHeader(state, openSettings)
+                ZonesHeader(
+                    state, openSettings,
+                    planLabel = layoutConfig.autopilot.planButtonLabel,
+                    onOpenPlan = { showPlan = true }
+                )
                 Spacer(Modifier.height(6.dp))
                 ZoneGrid(
                     zones = state.zones,
@@ -212,10 +218,17 @@ private fun NarrowCommandCenter(
         val layoutConfig by viewModel.layoutConfig.collectAsStateWithLifecycle()
         var showSettings by remember { mutableStateOf(false) }
         if (showSettings) HeatPumpSettingsDialog(state, viewModel, onDismiss = { showSettings = false })
+        var showPlan by remember { mutableStateOf(false) }
+        if (showPlan) AutopilotPlanDialog(viewModel, onDismiss = { showPlan = false })
         HomeAlertStrip(viewModel = viewModel, homeStatus = layoutConfig.homeStatus)
         HomeAlarmCard(viewModel = viewModel, slim = true, modifier = Modifier.fillMaxWidth())
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            ZonesHeader(state, if (layoutConfig.hvacSettings != null) ({ showSettings = true }) else null)
+            ZonesHeader(
+                state, if (layoutConfig.hvacSettings != null) ({ showSettings = true }) else null,
+                planLabel = layoutConfig.autopilot.planButtonLabel,
+                onOpenPlan = { showPlan = true },
+                narrow = true
+            )
             state.zones.forEach { zone ->
                 CommandZoneRow(
                     zone = zone,
@@ -573,9 +586,17 @@ private val HumidityColor = Color(0xFF6AA8E0)
  * HEAT PUMPS, then what the settings page has switched on ("KIDS AWAY", "BOOST 14 MIN") and its
  * gear. The heading, the chips and the gear are one tap target that opens the page. Living room
  * only has no chip: the card's DR: PAUSED already says it.
+ *
+ * Beside the gear, the button that opens Autopilot's plan (Chris, 2027-01-01), when [planLabel] isn't null.
  */
 @Composable
-private fun ZonesHeader(state: HvacUiState.Success, onOpenSettings: (() -> Unit)?) {
+private fun ZonesHeader(
+    state: HvacUiState.Success,
+    onOpenSettings: (() -> Unit)?,
+    planLabel: String?,
+    onOpenPlan: () -> Unit,
+    narrow: Boolean = false
+) {
     val conditions = state.houseConditions
     val anyTimer = conditions.conditions.any { it.on && it.endsAt != null } || conditions.nightDelay?.running == true
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -599,47 +620,62 @@ private fun ZonesHeader(state: HvacUiState.Success, onOpenSettings: (() -> Unit)
         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier
-                .clip(com.example.ui.theme.themedShape(8.dp))
-                .then(if (onOpenSettings != null) Modifier.clickable(onClick = onOpenSettings) else Modifier)
-                .padding(end = 6.dp)
-                .testTag("cc_hp_settings")
-        ) {
-            Text(
-                text = "HEAT PUMPS",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.2.sp,
-                color = Color.White.copy(alpha = 0.55f)
-            )
-            chips.forEach { chip ->
+        // Takes what the key leaves, so the key stays at the right.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    // Keeps the plan button whole when several chips are on.
+                    .weight(1f, fill = false)
+                    .clip(com.example.ui.theme.themedShape(8.dp))
+                    .then(if (onOpenSettings != null) Modifier.clickable(onClick = onOpenSettings) else Modifier)
+                    .padding(end = 6.dp)
+                    .testTag("cc_hp_settings")
+            ) {
                 Text(
-                    text = chip,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.6.sp,
-                    lineHeight = 12.sp,
-                    color = ConditionOnColor,
+                    text = "HEAT PUMPS",
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier
-                        .background(ConditionOnColor.copy(alpha = 0.14f), RoundedCornerShape(50))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.2.sp,
+                    color = Color.White.copy(alpha = 0.55f)
                 )
+                chips.forEach { chip ->
+                    Text(
+                        text = chip,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.6.sp,
+                        lineHeight = 12.sp,
+                        color = ConditionOnColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .background(ConditionOnColor.copy(alpha = 0.14f), RoundedCornerShape(50))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+                if (onOpenSettings != null) {
+                    Icon(
+                        Icons.Default.Settings,
+                        contentDescription = "Heat pump settings",
+                        tint = Color.White.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(4.dp).size(18.dp)
+                    )
+                }
             }
-            if (onOpenSettings != null) {
-                Icon(
-                    Icons.Default.Settings,
-                    contentDescription = "Heat pump settings",
-                    tint = Color.White.copy(alpha = 0.6f),
-                    modifier = Modifier.padding(4.dp).size(18.dp)
+            if (planLabel != null) {
+                AutopilotPlanButton(
+                    label = planLabel,
+                    running = state.globalSettings.autopilotOn == true,
+                    // The cover screen has no room for the word once two chips are on.
+                    showText = !(narrow && chips.size > 1),
+                    onClick = onOpenPlan
                 )
             }
         }
-        Spacer(Modifier.weight(1f))
         // The key gives way to the chips: both do not fit on the kitchen tablet or the phone.
         if (chips.isEmpty()) {
             LegendItem(Icons.Default.Home, RoomColor, "room")

@@ -33,7 +33,12 @@ data class AutopilotConfig(
      * How long the switch has to stay on before a pick counts as taken. Autopilot looks every
      * 4 seconds and switches itself back off when it can't run.
      */
-    val startCheckSeconds: Int? = 10
+    val startCheckSeconds: Int? = 10,
+    /**
+     * Autopilot's plan, for the pop-up beside HEAT PUMPS. See [autopilotPlan]. This default is the
+     * only place the name is written; the layout can override it, and blank takes the button away.
+     */
+    val planEntityId: String? = "sensor.autopilot_plan"
 )
 
 /** What [AutopilotConfig.controlEntityId] says: true or false, or null when it is missing or not reporting. */
