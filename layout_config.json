@@ -1,5 +1,5 @@
 {
-  "version": "6.37.0",
+  "version": "6.38.0",
   "appTitle": "Home Control",
   "roomTempDecimals": 1,
   "roomTempChangeSeconds": 20,
@@ -129,7 +129,8 @@
     {
       "id": "living_room",
       "name": "Living",
-      "stateId": "sensor.living_room_temperature"
+      "stateId": "sensor.living_room_temp_sensor_temperature",
+      "fallbackStateId": "sensor.living_room_temperature"
     },
     {
       "id": "dining_room",
@@ -145,13 +146,15 @@
     {
       "id": "bedroom",
       "name": "Bedroom",
-      "stateId": "sensor.bedroom_temperature"
+      "stateId": "sensor.bedroom_2_temp_sensor_temperature",
+      "fallbackStateId": "sensor.bedroom_temperature"
     },
     {
       "id": "basement",
       "name": "Basement",
-      "stateId": "climate.basement_thermostat",
-      "attributeName": "current_temperature"
+      "stateId": "sensor.basement_temp_sensor_temperature",
+      "fallbackStateId": "climate.basement_thermostat",
+      "fallbackAttributeName": "current_temperature"
     }
   ],
   "zones": [
@@ -174,7 +177,9 @@
         "pausedText": "PAUSED",
         "description": "Dining room head stays off. The card shows DR: PAUSED."
       },
-      "roomTemperatureEntityId": "sensor.living_room_temperature",
+      "roomTemperatureEntityId": "sensor.living_room_temp_sensor_temperature",
+      "roomTemperatureFallbackEntityId": "sensor.living_room_temperature",
+      "roomHumidityEntityId": "sensor.living_room_temp_sensor_humidity",
       "autoEntityId": "input_boolean.zone_enable_main_level",
       "overrideEntityId": "input_boolean.override_main_level",
       "tiltEntityId": "input_select.main_level_tilt_mode",
@@ -257,7 +262,9 @@
       "key": "bedroom_2",
       "name": "Master 2",
       "climateEntityId": "climate.hp_bedroom_2",
-      "roomTemperatureEntityId": "sensor.bedroom_temperature",
+      "roomTemperatureEntityId": "sensor.bedroom_2_temp_sensor_temperature",
+      "roomTemperatureFallbackEntityId": "sensor.bedroom_temperature",
+      "roomHumidityEntityId": "sensor.bedroom_2_temp_sensor_humidity",
       "autoEntityId": "input_boolean.zone_enable_bedroom_2",
       "overrideEntityId": "input_boolean.override_bedroom_2",
       "tiltEntityId": "input_select.bedroom_2_tilt_mode",
@@ -277,8 +284,10 @@
       "key": "basement",
       "name": "Basement",
       "climateEntityId": "climate.hp_basement",
-      "roomTemperatureEntityId": "climate.basement_thermostat",
-      "roomTemperatureAttribute": "current_temperature",
+      "roomTemperatureEntityId": "sensor.basement_temp_sensor_temperature",
+      "roomTemperatureFallbackEntityId": "climate.basement_thermostat",
+      "roomTemperatureFallbackAttribute": "current_temperature",
+      "roomHumidityEntityId": "sensor.basement_temp_sensor_humidity",
       "autoEntityId": "input_boolean.zone_enable_basement",
       "overrideEntityId": "input_boolean.override_basement",
       "tiltEntityId": "input_select.basement_tilt_mode",

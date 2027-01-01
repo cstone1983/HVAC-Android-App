@@ -531,25 +531,10 @@ class CarHaRepositoryHelper private constructor(private val appContext: Context)
             ?: s["weather.home"]?.getDoubleAttribute("temperature")
             ?: s["weather.forecast_home"]?.getDoubleAttribute("temperature")
 
-        // Average across all seven heads. This list previously named climate.hp_bedroom_1 and
-        // climate.hp_master_bedroom, neither of which exists, and left out Anthony and Autumn —
-        // so the car averaged four real rooms, two phantoms and two omissions.
-        val indoorTemps = listOfNotNull(
-            s["sensor.living_room_temperature"]?.state?.toDoubleOrNull()
-                ?: s["climate.hp_living_room"]?.getDoubleAttribute("current_temperature"),
-            s["climate.hp_dining_room"]?.getDoubleAttribute("current_temperature"),
-            s["climate.hp_anthony"]?.getDoubleAttribute("current_temperature"),
-            s["climate.hp_autumn"]?.getDoubleAttribute("current_temperature"),
-            s["climate.hp_bedroom"]?.getDoubleAttribute("current_temperature"),
-            s["climate.hp_bedroom_2"]?.getDoubleAttribute("current_temperature"),
-            s["climate.hp_basement"]?.getDoubleAttribute("current_temperature")
-        )
-
-        val indoorAvg = if (indoorTemps.isNotEmpty()) {
-            indoorTemps.average()
-        } else {
-            s["sensor.living_room_temperature"]?.state?.toDoubleOrNull()
-        }
+        // Average across the six zones as the car's own list shows them, plus the dining room head.
+        val indoorAvg = (getClimateZones().mapNotNull { it.currentTemp } +
+            listOfNotNull(s["climate.hp_dining_room"]?.getDoubleAttribute("current_temperature")))
+            .takeIf { it.isNotEmpty() }?.average()
 
         return HouseOverviewState(
             scheduleState = scheduleState,
@@ -571,11 +556,13 @@ class CarHaRepositoryHelper private constructor(private val appContext: Context)
         if (!configZones.isNullOrEmpty()) {
             return configZones.map { zone ->
                 val climate = s[zone.climateEntityId]
+                // The room, as on the zone cards; the head's own reading only where there is none.
+                val room = com.example.model.zoneRoomReading(zone, s)?.value
                 ZoneCarState(
                     key = zone.key,
                     name = zone.name,
                     climateEntityId = zone.climateEntityId,
-                    currentTemp = climate?.getDoubleAttribute("current_temperature"),
+                    currentTemp = room ?: climate?.getDoubleAttribute("current_temperature"),
                     targetTemp = climate?.getDoubleAttribute("temperature"),
                     hvacMode = climate?.state?.uppercase(Locale.US) ?: "OFF",
                     fanMode = climate?.getStringAttribute("fan_mode") ?: "Auto"

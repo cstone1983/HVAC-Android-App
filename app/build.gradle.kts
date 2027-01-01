@@ -18,8 +18,8 @@ android {
     // main and overrides these: versionCode = 1000 + its run number, versionName =
     // "<versionName>.<run>". So keep versionName plain dotted numbers (its check rejects anything
     // else) and versionCode below 1000.
-    versionCode = 91
-    versionName = "91.0"
+    versionCode = 92
+    versionName = "92.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

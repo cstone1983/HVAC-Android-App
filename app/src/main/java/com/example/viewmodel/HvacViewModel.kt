@@ -1675,12 +1675,12 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
             // 2. Room sensors mapping parsed from active configuration dynamically
 
             val parsedSensors = activeConfig.roomSensors.map { sensor ->
-                val stateNode = statesMap[sensor.stateId]
-                val value = if (sensor.attributeName != null) {
-                    stateNode?.getDoubleAttribute(sensor.attributeName)
-                } else {
-                    stateNode?.state?.toDoubleOrNull()
+                fun read(id: String?, attribute: String?): Double? {
+                    val node = id?.let { statesMap[it] }
+                    return if (attribute != null) node?.getDoubleAttribute(attribute) else node?.state?.toDoubleOrNull()
                 }
+                val value = read(sensor.stateId, sensor.attributeName)
+                    ?: read(sensor.fallbackStateId, sensor.fallbackAttributeName)
                 RoomSensor(
                     id = sensor.id,
                     name = sensor.name,
@@ -1746,18 +1746,8 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val headReading = climate?.getDoubleAttribute("current_temperature")
-                val roomReading = zone.roomTemperatureEntityId
-                    ?.let { statesMap[it] }
-                    ?.let { sensor ->
-                        val attribute = zone.roomTemperatureAttribute
-                        if (attribute.isNullOrBlank()) {
-                            com.example.model.usableRoomTemperature(sensor.state)
-                        } else {
-                            com.example.model.usableRoomTemperature(
-                                sensor.attributes?.get(attribute)?.toString()
-                            )
-                        }
-                    }
+                val room = com.example.model.zoneRoomReading(zone, statesMap)
+                val roomReading = room?.value
 
                 ClimateZone(
                     key = zone.key,
@@ -1797,7 +1787,7 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
                         ?.let { statesMap[it]?.state }
                         ?.trim()?.toDoubleOrNull()
                         ?.takeIf { it in 0.0..100.0 },
-                    roomIsThermostat = !zone.roomTemperatureAttribute.isNullOrBlank(),
+                    roomIsThermostat = room?.fromThermostat == true,
                     targetTemp = resolvedTargetTemp,
                     // A head missing from the state map is not an off head. Defaulting to "off"
                     // made an absent entity look like a zone somebody deliberately switched off,
@@ -3862,11 +3852,11 @@ class HvacViewModel(application: Application) : AndroidViewModel(application) {
         return com.example.model.HvacLayoutConfig(
             version = "1.0.0",
             roomSensors = listOf(
-                com.example.model.RoomSensorConfig("living_room", "LIVING", "sensor.living_room_temperature"),
+                com.example.model.RoomSensorConfig("living_room", "LIVING", "sensor.living_room_temp_sensor_temperature", fallbackStateId = "sensor.living_room_temperature"),
                 com.example.model.RoomSensorConfig("dining_room", "DINING", "climate.hp_dining_room", "current_temperature"),
                 com.example.model.RoomSensorConfig("upstairs", "UPSTAIRS", "climate.upstairs", "current_temperature"),
-                com.example.model.RoomSensorConfig("bedroom", "BEDROOM", "sensor.bedroom_temperature"),
-                com.example.model.RoomSensorConfig("basement", "BASEMENT", "climate.basement_thermostat", "current_temperature")
+                com.example.model.RoomSensorConfig("bedroom", "BEDROOM", "sensor.bedroom_2_temp_sensor_temperature", fallbackStateId = "sensor.bedroom_temperature"),
+                com.example.model.RoomSensorConfig("basement", "BASEMENT", "sensor.basement_temp_sensor_temperature", fallbackStateId = "climate.basement_thermostat", fallbackAttributeName = "current_temperature")
             ),
             zones = listOf(
                 com.example.model.ClimateZoneConfig(

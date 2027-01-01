@@ -362,7 +362,10 @@ data class RoomSensorConfig(
     val name: String,
     val stateId: String,
     val attributeName: String? = null,
-    val unit: String = "°F"
+    val unit: String = "°F",
+    /** Read instead while [stateId] has nothing usable. */
+    val fallbackStateId: String? = null,
+    val fallbackAttributeName: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -421,9 +424,13 @@ data class ClimateZoneConfig(
      */
     val roomTemperatureAttribute: String? = null,
     /**
-     * Humidity reported by the same room sensor, where it has one. Only the three Zigbee
-     * sensors (Anthony, Autumn, Master 1) report it; the Ecobee remotes do not.
+     * The room's older sensor, read while [roomTemperatureEntityId] is missing, not reporting or
+     * absurd. Main Level, Master 2 and the basement got their own sensors on 2027-01-01 and keep the
+     * Ecobee reading behind them. An app older than 92.0 ignores these two and falls back to the head.
      */
+    val roomTemperatureFallbackEntityId: String? = null,
+    val roomTemperatureFallbackAttribute: String? = null,
+    /** Humidity reported by the same room sensor, where it has one. The Ecobee remotes don't. */
     val roomHumidityEntityId: String? = null,
     val autoEntityId: String,
     val overrideEntityId: String,
@@ -737,6 +744,21 @@ fun usableRoomTemperature(raw: String?): Double? {
     if (!PLAIN_DECIMAL.matches(trimmed)) return null
     val value = trimmed.toDoubleOrNull() ?: return null
     return if (value in PLAUSIBLE_ROOM_TEMP_F) value else null
+}
+
+/** A room's temperature and whether it came from a thermostat rather than a sensor of its own. */
+data class RoomReading(val value: Double, val fromThermostat: Boolean)
+
+/** The zone's room reading: its sensor, else its fallback, else null (the card then uses the head). */
+fun zoneRoomReading(zone: ClimateZoneConfig, states: Map<String, com.example.api.EntityState>): RoomReading? =
+    roomReading(zone.roomTemperatureEntityId, zone.roomTemperatureAttribute, states)
+        ?: roomReading(zone.roomTemperatureFallbackEntityId, zone.roomTemperatureFallbackAttribute, states)
+
+private fun roomReading(entityId: String?, attribute: String?, states: Map<String, com.example.api.EntityState>): RoomReading? {
+    val sensor = entityId?.let { states[it] } ?: return null
+    val named = attribute?.takeIf { it.isNotBlank() }
+    val value = usableRoomTemperature(if (named == null) sensor.state else sensor.attributes?.get(named)?.toString())
+    return value?.let { RoomReading(it, fromThermostat = named != null) }
 }
 
 private val PLAIN_DECIMAL = Regex("""^[-+]?\d+(\.\d+)?$""")

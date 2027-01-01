@@ -628,6 +628,7 @@ class HvacForegroundService : Service() {
                         // Living room temp
                         val livingRoomClimate = statesMap["climate.hp_living_room"]
                         val parsedLivingTemp = livingRoomClimate?.getDoubleAttribute("current_temperature")
+                            ?: statesMap["sensor.living_room_temp_sensor_temperature"]?.state?.toDoubleOrNull()
                             ?: statesMap["sensor.living_room_temperature"]?.state?.toDoubleOrNull()
                         if (parsedLivingTemp != null) {
                             editor.putFloat("last_known_living_temp", parsedLivingTemp.toFloat())
@@ -637,7 +638,7 @@ class HvacForegroundService : Service() {
                         // Bedroom 2 temp
                         val bed2Climate = statesMap["climate.hp_bedroom_2"]
                         val parsedBed2Temp = bed2Climate?.getDoubleAttribute("current_temperature")
-                            ?: statesMap["sensor.bedroom_2_temperature"]?.state?.toDoubleOrNull()
+                            ?: statesMap["sensor.bedroom_2_temp_sensor_temperature"]?.state?.toDoubleOrNull()
                         if (parsedBed2Temp != null) {
                             editor.putFloat("last_known_bedroom2_temp", parsedBed2Temp.toFloat())
                         }

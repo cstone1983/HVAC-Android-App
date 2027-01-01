@@ -309,12 +309,20 @@ back: turn the two forwarders off, turn the nine above on.
 **Room temperatures** (`roomSensors` in the layout config):
 
 ```
-living_room   sensor.living_room_temperature
+living_room   sensor.living_room_temp_sensor_temperature    else sensor.living_room_temperature
 dining_room   climate.hp_dining_room        attribute current_temperature
 upstairs      climate.upstairs              attribute current_temperature
-bedroom       sensor.bedroom_temperature
-basement      climate.basement_thermostat   attribute current_temperature
+bedroom       sensor.bedroom_2_temp_sensor_temperature      else sensor.bedroom_temperature   (Master 2)
+basement      sensor.basement_temp_sensor_temperature       else climate.basement_thermostat, current_temperature
 ```
+
+Since 92.0 (layout 6.38.0) Main Level, Master 2 and the basement have room sensors of their own, with
+humidity (`sensor.<room>_temp_sensor_humidity`), on the zone cards and in the car. The Ecobee reading they
+used before is the fallback (`roomTemperatureFallbackEntityId`, `fallbackStateId`) while the new one is
+missing, `unknown`, `unavailable` or absurd; after that the head. Master 1's `sensor.bedroom_temp_sensor_*`
+is a different sensor from Master 2's `sensor.bedroom_2_temp_sensor_*`. An app before 92.0 with this layout
+reads the new sensors too, but falls back straight to the head. Display only: n8n and Autopilot choose their
+own sensors.
 
 `hideRoomSensorIds: [living_room, dining_room, basement]` keeps rooms that already appear as zone
 cards out of the secondary strip, so one room never shows two different numbers on one screen.
