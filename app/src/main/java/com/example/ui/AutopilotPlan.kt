@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -26,7 +27,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,25 +42,30 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.AutopilotConfig
+import com.example.model.AutopilotDetail
 import com.example.model.AutopilotPlanState
 import com.example.model.PlanBlock
 import com.example.model.PlanDay
 import com.example.model.PlanKind
+import com.example.model.PlanTabState
+import com.example.model.autopilotDetail
 import com.example.model.autopilotLabel
 import com.example.model.autopilotPlan
+import com.example.model.detailEntityIds
 import com.example.ui.theme.LocalHvacTheme
 import com.example.ui.theme.themedShape
 import com.example.viewmodel.HvacViewModel
 
-private val PlanTeal = Color(0xFF14B8A6)
-private val PlanHome = Color(0xFF22C55E)
-private val PlanGray = Color(0xFF94A3B8)
+internal val PlanTeal = Color(0xFF14B8A6)
+internal val PlanHome = Color(0xFF22C55E)
+internal val PlanGray = Color(0xFF94A3B8)
 
 /** Three days side by side from here up; one under the other on the Fold's cover screen. */
 private val PLAN_COLUMNS_MIN_WIDTH = 620.dp
@@ -99,7 +107,7 @@ internal fun AutopilotPlanButton(label: String, running: Boolean, showText: Bool
 
 /**
  * Autopilot's plan, opened from the button beside HEAT PUMPS (Chris, 2027-01-01): what the house is
- * doing and why, the next three days in a few blocks, and the rooms that are off. It only shows
+ * doing and why, and since 94.0 tabs for the schedule by the hour, each room, and insights. It only shows
  * things. Closes itself when nobody touches it, a little later than the others, since it is read.
  */
 @Composable
@@ -119,15 +127,16 @@ fun AutopilotPlanDialog(viewModel: HvacViewModel, onDismiss: () -> Unit) {
         }
     }
     val config = layoutConfig.autopilot
-    // Home Assistant reports something every second or so; only these two matter here.
-    val sources = listOfNotNull(config?.controlEntityId, config?.planEntityId).mapNotNull { id -> states[id]?.let { id to it } }.toMap()
-    val plan = remember(config, sources, nowMs, layoutConfig.zones) {
-        autopilotPlan(config, sources, nowMs, layoutConfig.zones.associate { it.key to it.name })
-    }
+    // Home Assistant reports something every second or so; only these few matter here.
+    val sources = (listOfNotNull(config?.controlEntityId, config?.planEntityId) + config.detailEntityIds()).mapNotNull { id -> states[id]?.let { id to it } }.toMap()
+    val zoneNames = remember(layoutConfig.zones) { layoutConfig.zones.associate { it.key to it.name } }
+    val plan = remember(config, sources, nowMs, zoneNames) { autopilotPlan(config, sources, nowMs, zoneNames) }
+    val detail = remember(config, sources, nowMs, zoneNames) { autopilotDetail(config, sources, nowMs, zoneNames) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         AutopilotPlanPanel(
             label = config.autopilotLabel,
             plan = plan,
+            detail = detail,
             onClose = onDismiss,
             modifier = Modifier.padding(16.dp).touchesClock(clock)
         )
@@ -135,21 +144,30 @@ fun AutopilotPlanDialog(viewModel: HvacViewModel, onDismiss: () -> Unit) {
 }
 
 @Composable
-internal fun AutopilotPlanPanel(label: String, plan: AutopilotPlanState, onClose: () -> Unit, modifier: Modifier = Modifier) {
-    BoxWithConstraints(
-        modifier = modifier
-            .widthIn(max = if (plan is AutopilotPlanState.Plan) 920.dp else 480.dp)
-            .fillMaxWidth()
-            .clip(themedShape(16.dp))
-            .background(SettingsBackground)
-            .border(1.dp, Color.White.copy(alpha = 0.12f), themedShape(16.dp))
-            .testTag("autopilot_plan")
-    ) {
+internal fun AutopilotPlanPanel(
+    label: String,
+    plan: AutopilotPlanState,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    detail: AutopilotDetail = AutopilotDetail(),
+    openOn: PlanTab = PlanTab.NOW
+) {
+    var tab by remember { mutableStateOf(openOn) }
+    // Each tab can be missing on its own. With Autopilot off, or nothing at all to show, one line is enough.
+    val tabs = plan is AutopilotPlanState.Plan || (plan != AutopilotPlanState.NotRunning && detail.any)
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val columns = maxWidth >= PLAN_COLUMNS_MIN_WIDTH
         Column(
             Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp)
+                .widthIn(max = if (tabs) 920.dp else 480.dp)
+                .fillMaxWidth()
+                .clip(themedShape(16.dp))
+                .background(SettingsBackground)
+                .border(1.dp, Color.White.copy(alpha = 0.12f), themedShape(16.dp))
+                // The same height on every tab, so the tabs don't move under the finger.
+                .then(if (tabs) Modifier.heightIn(max = if (columns) 680.dp else Dp.Infinity).fillMaxHeight() else Modifier)
+                .testTag("autopilot_plan")
+                .padding(start = 18.dp, end = 18.dp, top = 8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.AutoMode, contentDescription = null, tint = PlanTeal, modifier = Modifier.size(22.dp))
@@ -169,13 +187,43 @@ internal fun AutopilotPlanPanel(label: String, plan: AutopilotPlanState, onClose
                     Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White.copy(alpha = 0.7f))
                 }
             }
-            when (plan) {
-                AutopilotPlanState.NotRunning -> Message("$label isn't running the heat right now")
-                AutopilotPlanState.NoPlan -> Message("No plan right now")
-                is AutopilotPlanState.Old -> Message("$label's plan is out of date", "It was last updated ${plan.written}.")
-                is AutopilotPlanState.Plan -> PlanBody(plan, columns)
+            if (tabs) {
+                PlanTabs(PlanTab.entries.map { it.label }, tab.ordinal, "autopilot_tab") { tab = PlanTab.entries[it] }
+            }
+            // The header and the tabs stay; only what is under them scrolls. Each tab starts at its top.
+            key(tab) {
+                Column(
+                    Modifier
+                        .then(if (tabs) Modifier.fillMaxHeight() else Modifier)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 18.dp)
+                ) {
+                    when (if (tabs) tab else PlanTab.NOW) {
+                        PlanTab.NOW -> when (plan) {
+                            AutopilotPlanState.NotRunning -> Message("$label isn't running the heat right now")
+                            AutopilotPlanState.NoPlan -> Message("No plan right now")
+                            is AutopilotPlanState.Old -> Message("$label's plan is out of date", "It was last updated ${plan.written}.")
+                            is AutopilotPlanState.Plan -> NowTab(label, plan, columns)
+                        }
+                        PlanTab.SCHEDULE -> TabBody(label, detail.schedule) { ScheduleTab(it, columns) }
+                        // Until the rooms' own sensor is there, the plan's list of rooms that are off.
+                        PlanTab.ROOMS -> if (detail.rooms == PlanTabState.Nothing && plan is AutopilotPlanState.Plan && plan.off.isNotEmpty()) RoomsOff(plan)
+                            else TabBody(label, detail.rooms) { RoomsTab(it, columns) }
+                        PlanTab.INSIGHTS -> TabBody(label, detail.insights) { InsightsTab(it, columns) }
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun <T> TabBody(label: String, state: PlanTabState<T>, content: @Composable (T) -> Unit) {
+    when (state) {
+        PlanTabState.Nothing -> Message("Nothing to show right now")
+        PlanTabState.NotRunning -> Message("$label isn't running the heat right now")
+        is PlanTabState.Old -> Message("This is out of date", "It was last updated ${state.written}.")
+        is PlanTabState.Ready -> content(state.value)
     }
 }
 
@@ -188,9 +236,9 @@ private fun Message(text: String, more: String? = null) {
 }
 
 @Composable
-private fun PlanBody(plan: AutopilotPlanState.Plan, columns: Boolean) {
+private fun NowTab(label: String, plan: AutopilotPlanState.Plan, columns: Boolean) {
     plan.now?.let { now ->
-        PlanHeading("RIGHT NOW")
+        PlanHeading("RIGHT NOW", plan.version?.let { "$label $it is deciding" })
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -231,6 +279,17 @@ private fun PlanBody(plan: AutopilotPlanState.Plan, columns: Boolean) {
             }
         }
     }
+    plan.note?.let { PlanNote(it) }
+}
+
+@Composable
+internal fun PlanNote(text: String) {
+    Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp))
+}
+
+/** The Rooms tab while Autopilot sends no more than the rooms that are off. */
+@Composable
+private fun RoomsOff(plan: AutopilotPlanState.Plan) {
     if (plan.off.isNotEmpty()) {
         PlanHeading(if (plan.off.size == 1) "ROOM THAT'S OFF" else "ROOMS THAT ARE OFF")
         plan.off.forEach { room ->
@@ -246,20 +305,11 @@ private fun PlanBody(plan: AutopilotPlanState.Plan, columns: Boolean) {
             )
         }
     }
-    plan.note?.let {
-        Text(
-            it,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-            color = Color.White.copy(alpha = 0.6f),
-            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp)
-        )
-    }
 }
 
 /** [right] says what the numbers under it are. */
 @Composable
-private fun PlanHeading(text: String, right: String? = null) {
+internal fun PlanHeading(text: String, right: String? = null) {
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 14.dp, bottom = 6.dp)) {
         Text(
             text,
@@ -311,8 +361,8 @@ private fun BlockRow(block: PlanBlock) {
                     color = Color.White,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (block.current) Tag("NOW", PlanTeal)
-                if (block.expected) Tag("EXPECTED", PlanGray)
+                if (block.current) PlanTag("NOW", PlanTeal)
+                if (block.expected) PlanTag("EXPECTED", PlanGray)
             }
             Text(block.time, fontSize = 13.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.6f))
         }
@@ -324,7 +374,7 @@ private fun BlockRow(block: PlanBlock) {
 }
 
 @Composable
-private fun Tag(text: String, color: Color) {
+internal fun PlanTag(text: String, color: Color) {
     Text(
         text,
         fontSize = 9.sp,

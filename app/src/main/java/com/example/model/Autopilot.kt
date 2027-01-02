@@ -35,7 +35,8 @@ data class AutopilotConfig(
      */
     val startCheckSeconds: Int? = 10,
     /**
-     * Autopilot's plan, for the pop-up beside HEAT PUMPS. See [autopilotPlan]. This default is the
+     * Autopilot's plan, for the pop-up beside HEAT PUMPS. See [autopilotPlan]. Its other tabs read the
+     * same name with `_schedule`, `_rooms` and `_insights` behind it ([detailEntityIds]). This default is the
      * only place the name is written; the layout can override it, and blank takes the button away.
      */
     val planEntityId: String? = "sensor.autopilot_plan"

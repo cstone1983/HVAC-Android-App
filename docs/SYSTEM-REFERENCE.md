@@ -213,6 +213,14 @@ EXPECTED. Rooms Autopilot names after a zone key ("Bedroom 1", "Anthony's Room")
 zone's name in the app. Anyone in the house can read the tablets, so the plan must not say where a
 person is. The real plan holds the household's hours: never put a copy of it in this repo.
 
+**The pop-up's tabs (94.0).** Now is the plan above. Schedule (every room by the hour for three days),
+Rooms (temperature, target, why, what is next) and Insights (what changed today, how far off it usually
+is, warm-ups, power) each read a sensor of their own: the plan's name with `_schedule`, `_rooms` and
+`_insights` behind it. The format is at the top of `model/AutopilotDetail.kt`. Each tab fails by itself
+with "Nothing to show right now", and until `_rooms` exists its tab lists the plan's rooms that are off.
+With Autopilot 2 the rooms have no numbers after about a day; the house's hours from Autopilot 1 are
+marked as expected. A single room is only ever "turned down", never "away".
+
 Since 90.0 the "Living room only" setting on the heat pump settings page follows the same rule for Main
 Level: while Autopilot controls that zone the whole setting has the same border and star, and its switch
 is grayed out and can't be used. The switch still shows whether `input_select.main_level_heads` is on.

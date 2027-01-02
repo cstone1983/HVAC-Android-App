@@ -42,7 +42,9 @@ sealed interface AutopilotPlanState {
         val now: PlanNow?,
         val days: List<PlanDay>,
         val off: List<PlanRoomOff>,
-        val note: String? = null
+        val note: String? = null,
+        /** Which Autopilot runs the heat: 1 or 2. */
+        val version: Int? = null
     ) : AutopilotPlanState
 }
 
@@ -110,14 +112,14 @@ fun autopilotPlan(
         PlanDay(midnight.dayLabel(today), midnight.format("EEE, MMM d"), shown)
     }
     val off = plan.maps("off").mapNotNull { r -> r.text("room")?.let { PlanRoomOff(roomName(it, zoneNames), r.text("why")) } }
-    return if (now == null && days.isEmpty()) AutopilotPlanState.NoPlan else AutopilotPlanState.Plan(now, days, off, plan.text("note"))
+    return if (now == null && days.isEmpty()) AutopilotPlanState.NoPlan else AutopilotPlanState.Plan(now, days, off, plan.text("note"), version?.toInt())
 }
 
 /**
  * Autopilot says "Anthony's Room" and "Bedroom 1" for the zones `anthony` and `bedroom_1`, which this
  * app calls Anthony and Master 1. A room that is no zone keeps the name it came with.
  */
-private fun roomName(room: String, zoneNames: Map<String, String>): String {
+internal fun roomName(room: String, zoneNames: Map<String, String>): String {
     val owner = room.replace('\u2019', '\'').removeSuffix("'s Room").removeSuffix("'s room")
     return zoneNames[owner.lowercase().replace(Regex("[\\s-]+"), "_")] ?: room
 }
@@ -159,17 +161,17 @@ private fun readBlock(b: Map<*, *>, version: Double?): RawBlock? {
     )
 }
 
-private fun Map<*, *>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
-private fun Map<*, *>.maps(key: String): List<Map<*, *>> = (this[key] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
-private fun Map<*, *>.number(key: String): Double? = when (val v = this[key]) {
+internal fun Map<*, *>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+internal fun Map<*, *>.maps(key: String): List<Map<*, *>> = (this[key] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+internal fun Map<*, *>.number(key: String): Double? = when (val v = this[key]) {
     is Number -> v.toDouble()
     is String -> v.trim().toDoubleOrNull()
     else -> null
 }?.takeIf { it.isFinite() }
-private fun Map<*, *>.degrees(key: String): Int? = number(key)?.let { Math.round(it).toInt() }
+internal fun Map<*, *>.degrees(key: String): Int? = number(key)?.let { Math.round(it).toInt() }
 
 /** A moment and the offset it was written with. java.time needs API 26, and this app runs from 24. */
-private data class HouseTime(val ms: Long, val offsetMs: Int) {
+internal data class HouseTime(val ms: Long, val offsetMs: Int) {
     fun format(pattern: String): String =
         SimpleDateFormat(pattern, Locale.US).apply { timeZone = SimpleTimeZone(offsetMs, "house") }.format(Date(ms))
 
@@ -192,7 +194,7 @@ private data class HouseTime(val ms: Long, val offsetMs: Int) {
 
 private val ISO = Regex("""^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})$""")
 
-private fun houseTime(raw: Any?): HouseTime? {
+internal fun houseTime(raw: Any?): HouseTime? {
     val m = ISO.find((raw as? String)?.trim() ?: return null) ?: return null
     val (day, minute, second, zone) = m.destructured
     val offset = if (zone == "Z") "+0000" else zone.replace(":", "")
@@ -205,7 +207,7 @@ private fun houseTime(raw: Any?): HouseTime? {
     }
 }
 
-private fun dayStart(date: String, offsetMs: Int): HouseTime? = try {
+internal fun dayStart(date: String, offsetMs: Int): HouseTime? = try {
     SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = SimpleTimeZone(offsetMs, "house"); isLenient = false }
         .parse(date)?.let { HouseTime(it.time, offsetMs) }
 } catch (e: java.text.ParseException) {

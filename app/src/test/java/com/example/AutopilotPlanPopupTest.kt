@@ -8,11 +8,23 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.model.AutopilotDetail
 import com.example.model.AutopilotPlanState
 import com.example.model.PlanBlock
 import com.example.model.PlanDay
 import com.example.model.PlanKind
 import com.example.model.PlanNow
+import com.example.model.PlanRoom
+import com.example.model.PlanRoomOff
+import com.example.model.PlanRooms
+import com.example.model.PlanSchedule
+import com.example.model.PlanTabState
+import com.example.model.ScheduleDay
+import com.example.model.ScheduleRoom
+import com.example.model.ScheduleSpan
+import com.example.model.SpanKind
 import com.example.ui.AutopilotPlanButton
 import com.example.ui.AutopilotPlanPanel
 import com.example.ui.theme.MyApplicationTheme
@@ -57,6 +69,44 @@ class AutopilotPlanPopupTest {
             compose.onNodeWithText(it).assertIsDisplayed()
         }
         compose.onNodeWithText("ROOMS THAT ARE OFF").assertDoesNotExist()
+    }
+
+    @Test
+    fun `each tab shows its own, or says it has nothing`() {
+        plan = AutopilotPlanState.Plan(PlanNow("Day", null, null), emptyList(), listOf(PlanRoomOff("Basement", "Normally off")), version = 2)
+        var detail by mutableStateOf(AutopilotDetail())
+        compose.setContent {
+            MyApplicationTheme {
+                Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                    AutopilotPlanPanel("Autopilot", plan, onClose = {}, detail = detail)
+                }
+            }
+        }
+        compose.onNodeWithText("Autopilot 2 is deciding").assertIsDisplayed()
+        compose.onNodeWithTag("autopilot_tab_1").performClick()
+        compose.onNodeWithText("Nothing to show right now").assertIsDisplayed()
+        compose.onNodeWithTag("autopilot_tab_2").performClick()
+        compose.onNodeWithText("ROOM THAT'S OFF").assertIsDisplayed()
+
+        fun day(label: String, target: Int) = ScheduleDay(label, "a day", emptyList(), listOf(ScheduleRoom("Den", listOf(ScheduleSpan(0f, 24f, SpanKind.DAY, target)))), emptyList(), null)
+        detail = AutopilotDetail(
+            schedule = PlanTabState.Ready(PlanSchedule(listOf(day("Today", 71), day("Tomorrow", 59)), null)),
+            rooms = PlanTabState.Ready(PlanRooms(20.0, listOf(PlanRoom("Den", 65.5, "target 71°", true, true, "Somebody is home", null, emptyList())))),
+            insights = PlanTabState.Old("at 3:10 PM")
+        )
+        compose.onNodeWithText("65.5°").assertIsDisplayed()
+        compose.onNodeWithText("WARMING UP").assertIsDisplayed()
+        compose.onNodeWithTag("autopilot_tab_1").performClick()
+        compose.onNodeWithText("71").assertIsDisplayed()
+        compose.onNodeWithTag("autopilot_day_1").performClick()
+        compose.onNodeWithText("59").assertIsDisplayed()
+        compose.onNodeWithTag("autopilot_tab_3").performClick()
+        compose.onNodeWithText("It was last updated at 3:10 PM.").assertIsDisplayed()
+
+        // Off is off: no tabs, one line.
+        plan = AutopilotPlanState.NotRunning
+        compose.onNodeWithText("Autopilot isn't running the heat right now").assertIsDisplayed()
+        compose.onNodeWithTag("autopilot_tab_0").assertDoesNotExist()
     }
 
     @Test
