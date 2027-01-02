@@ -149,7 +149,21 @@ class AutopilotPlanTest {
     }
 
     @Test
-    fun `a trip says which day it ends`() {
+    fun `a day when nothing changes says all day, and only today's has the now tag`() {
+        // Running since Tuesday, until Friday afternoon, and repeated under Thursday.
+        val trip = block("2030-04-30T14:00", "2030-05-03T15:00", "empty", "Empty", "55")
+        val friday = block("2030-05-03T15:00", "2030-05-03T21:00", "home", "Home", "70")
+        val s = { updated: String -> sensor(days = day("2030-05-01", listOf(trip)) + "," + day("2030-05-02", listOf(trip)) + "," + day("2030-05-03", listOf(friday)), updated = updated) }
+        val p = plan(s("2030-05-01T11:55:00-04:00"))
+        assertEquals(listOf("until Fri 3:00 PM", "all day", "3:00 to 9:00 PM"), p.days.map { it.blocks.single().time })
+        assertEquals(listOf(true, false, false), p.days.map { it.blocks.single().current })
+        // Just after midnight both copies belong to today, and it still stands once.
+        val later = plan(s("2030-05-01T23:50:00-04:00"), at = ms("2030-05-02T00:10:00-0400"))
+        assertEquals(listOf("until Fri 3:00 PM", "3:00 to 9:00 PM"), later.days.map { it.blocks.single().time })
+    }
+
+    @Test
+    fun `a trip that hasn't begun says which day it ends`() {
         val p = plan(sensor(days = day("2030-05-01", listOf(block("2030-05-01T14:00", "2030-05-04T15:00", "empty", "Empty", "55")))))
         assertEquals("2:00 PM to Sat 3:00 PM", p.days.single().blocks.single().time)
     }

@@ -21,8 +21,8 @@ import kotlin.math.abs
  * updated: when it was written
  * ```
  *
- * Each block stands once, under the day it starts, with its real end, so a night runs past midnight.
- * Today begins with the block that is running. A block whose `by` isn't `version` is only expected.
+ * A block stands under the day it starts, with its real end, so a night runs past midnight. Today begins
+ * with the block that is running, and a day when nothing changes repeats the block that runs through it. A block whose `by` isn't `version` is only expected.
  * Fields and kinds this app doesn't know are left out. Times are ISO with an offset, and are shown on
  * the house's clock, which is the offset the blocks carry.
  *
@@ -102,10 +102,11 @@ fun autopilotPlan(
     val days = blocks.entries.mapNotNull { (date, all) ->
         // Just after midnight the night that is running still stands under yesterday.
         val midnight = date?.let { dayStart(maxOf(it, today.date()), offsetMs) } ?: return@mapNotNull null
-        val shown = all.filter { it.ends.ms > nowMs }.sortedBy { it.starts.ms }.map { it.show(nowMs) }
-        if (shown.isEmpty()) null else midnight to shown
+        val left = all.filter { it.ends.ms > nowMs }
+        if (left.isEmpty()) null else midnight to left
     }.groupBy({ it.first }, { it.second }).entries.sortedBy { it.key.ms }.take(PLAN_DAYS).map { (midnight, lists) ->
-        val shown = lists.flatten()
+        val isToday = midnight.date() == today.date()
+        val shown = lists.flatten().distinct().sortedBy { it.starts.ms }.map { it.show(midnight, running = isToday && it.starts.ms <= nowMs) }
         PlanDay(midnight.dayLabel(today), midnight.format("EEE, MMM d"), shown)
     }
     val off = plan.maps("off").mapNotNull { r -> r.text("room")?.let { PlanRoomOff(roomName(it, zoneNames), r.text("why")) } }
@@ -129,17 +130,20 @@ private data class RawBlock(
     val downstairs: Int?,
     val expected: Boolean
 ) {
-    fun show(nowMs: Long): PlanBlock {
-        val current = starts.ms <= nowMs
-        // The morning after needs no day; a trip that ends later does.
-        val until = if (ends.ms - starts.ms >= DAY_MS) "${ends.format("EEE")} ${ends.clock()}" else ends.clock()
+    /** As it stands under the day that begins at [midnight]. */
+    fun show(midnight: HouseTime, running: Boolean): PlanBlock {
+        // This evening and the morning after need no day; a later end does.
+        val until = if (ends.ms < midnight.ms + DAY_MS + DAY_MS / 2) ends.clock() else "${ends.format("EEE")} ${ends.clock()}"
+        val fromBefore = starts.ms <= midnight.ms
         val time = when {
             // When it began no longer matters once it is running.
-            current -> "until $until"
+            running -> "until $until"
+            fromBefore && ends.ms >= midnight.ms + DAY_MS -> "all day"
+            fromBefore && starts.ms < midnight.ms -> "until $until"
             starts.date() == ends.date() && starts.format("a") == ends.format("a") -> "${starts.format("h:mm")} to $until"
             else -> "${starts.clock()} to $until"
         }
-        return PlanBlock(kind, title, time, downstairs, current, expected)
+        return PlanBlock(kind, title, time, downstairs, running, expected)
     }
 }
 
