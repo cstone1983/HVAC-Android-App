@@ -3,8 +3,10 @@ package com.example
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -65,9 +67,11 @@ class AutopilotPlanPopupTest {
             note = "Only a guess after Thursday."
         )
         compose.setContent { MyApplicationTheme { AutopilotPlanPanel("Autopilot", plan, onClose = {}) } }
-        listOf("Day", "Next: Night at 8:00 PM", "NEXT DAY", "until 8:00 PM", "68°", "NOW", "EXPECTED", "Only a guess after Thursday.").forEach {
+        listOf("Day", "Next: Night at 8:00 PM", "NEXT DAY", "until 8:00 PM", "68°", "EXPECTED", "Only a guess after Thursday.").forEach {
             compose.onNodeWithText(it).assertIsDisplayed()
         }
+        // The tab, and the tag on the block that is running.
+        compose.onAllNodesWithText("NOW").assertCountEquals(2)
         compose.onNodeWithText("ROOMS THAT ARE OFF").assertDoesNotExist()
     }
 
